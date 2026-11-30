@@ -7,3 +7,7 @@ process.env.DATABASE_URL = url;
 process.env.BETTER_AUTH_SECRET ??= "test-secret-test-secret-test-secret-123";
 process.env.BETTER_AUTH_URL ??= "http://localhost:3000";
 process.env.MAIL_DRIVER = "memory";
+// Tests hermétiques : jamais d'appel à un vrai Nafa Billing, même si .env le configure.
+delete process.env.NAFA_API_URL;
+delete process.env.NAFA_API_KEY;
+delete process.env.NAFA_WEBHOOK_SECRET;

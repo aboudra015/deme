@@ -3,6 +3,9 @@ import { logoutAction } from "@/app/actions";
 import { SiteHeader } from "@/components/site-header";
 import { getMessages } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
+import { format } from "@/i18n/messages";
+import { features } from "@/server/billing/plans";
+import { trialDaysLeft } from "@/server/tenants";
 import { isStaff } from "@/server/tickets/rules";
 
 export default async function AppLayout({ children }: LayoutProps<"/app">) {
@@ -12,12 +15,39 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
     { href: "/app", label: t.nav.dashboard },
     { href: "/app/tickets", label: isStaff(me.role) ? t.nav.tickets : t.nav.myRequests },
     { href: "/app/kb", label: t.nav.kb },
-    ...(isStaff(me.role) ? [{ href: "/app/reports", label: t.nav.reports }] : []),
-    ...(me.role === "admin" ? [{ href: "/app/settings", label: t.nav.settings }] : []),
+    ...(isStaff(me.role) && features(me.tenant.plan).reports ? [{ href: "/app/reports", label: t.nav.reports }] : []),
+    ...(me.role === "admin"
+      ? [
+          { href: "/app/settings", label: t.nav.settings },
+          { href: "/app/billing", label: t.nav.billing },
+        ]
+      : []),
   ];
+
+  // Bandeau commercial (administrateurs) : fin d'essai proche, offre Gratuit, facture impayée.
+  const tenant = me.tenant;
+  const daysLeft = trialDaysLeft(tenant.trialEndsAt);
+  const banner =
+    me.role !== "admin"
+      ? null
+      : tenant.billingStatus === "past_due"
+        ? { tone: "bg-red-700 text-white", text: t.billing.banner.pastDue }
+        : tenant.plan === "trial" && daysLeft <= 3
+          ? { tone: "bg-amber-100 text-amber-900", text: format(t.billing.banner.trial, { days: daysLeft }) }
+          : tenant.plan === "free"
+            ? { tone: "bg-slate-800 text-white", text: t.billing.banner.free }
+            : null;
 
   return (
     <>
+      {banner ? (
+        <div data-testid="billing-banner" className={`${banner.tone} px-4 py-2 text-center text-sm`}>
+          {banner.text}{" "}
+          <Link href="/app/billing" className="font-semibold underline">
+            {t.billing.banner.cta}
+          </Link>
+        </div>
+      ) : null}
       <SiteHeader>
         <span className="hidden text-slate-500 sm:inline">{me.tenant.name}</span>
         <form action={logoutAction}>

@@ -1,9 +1,11 @@
 import { requireUser } from "@/lib/session";
+import { features } from "@/server/billing/plans";
 import { exportTicketsCsv, PERIODS, ReportError, type Period } from "@/server/reports";
 
 /** Export CSV des tickets de la période : GET /app/reports/export?days=30 */
 export async function GET(req: Request) {
   const me = await requireUser();
+  if (!features(me.tenant.plan).reports) return new Response("Offre Essentiel ou Pro requise", { status: 403 });
   const d = Number(new URL(req.url).searchParams.get("days"));
   const days: Period = (PERIODS as readonly number[]).includes(d) ? (d as Period) : 30;
   try {

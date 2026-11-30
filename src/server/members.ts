@@ -6,6 +6,7 @@ import { account, invitations, ROLES, tenants, user, type Role } from "@/db/sche
 import { getAuth } from "@/lib/auth";
 import { appUrl, sendMail } from "./mail/mailer";
 import { render } from "./mail/templates";
+import { canAddStaff } from "./billing/service";
 import type { Actor } from "./tickets/service";
 
 /**
@@ -15,7 +16,7 @@ import type { Actor } from "./tickets/service";
 
 export const INVITATION_DAYS = 7;
 
-export type MemberErrorCode = "forbidden" | "invalid" | "email_taken" | "not_found" | "expired" | "self";
+export type MemberErrorCode = "forbidden" | "invalid" | "email_taken" | "not_found" | "expired" | "self" | "agent_limit";
 
 export class MemberError extends Error {
   constructor(public code: MemberErrorCode) {
@@ -79,6 +80,7 @@ export async function inviteMember(actor: Actor, raw: unknown) {
   if (!parsed.success) throw new MemberError("invalid");
   const input = parsed.data;
   const db = getDb();
+  if (input.role !== "requester" && !(await canAddStaff(actor.tenantId))) throw new MemberError("agent_limit");
 
   // Un email appartient à une seule structure. Un « contact » de la même structure peut être invité.
   const [existing] = await db
@@ -170,6 +172,10 @@ export async function changeRole(actor: Actor, userId: string, role: Role) {
   assertAdmin(actor);
   if (!(ROLES as readonly string[]).includes(role)) throw new MemberError("invalid");
   if (userId === actor.userId) throw new MemberError("self");
+  if (role !== "requester") {
+    const [current] = await getDb().select({ role: user.role }).from(user).where(and(eq(user.id, userId), eq(user.tenantId, actor.tenantId)));
+    if (current?.role === "requester" && !(await canAddStaff(actor.tenantId))) throw new MemberError("agent_limit");
+  }
   const updated = await getDb()
     .update(user)
     .set({ role })

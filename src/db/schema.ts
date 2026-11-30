@@ -41,6 +41,8 @@ const timestamps = {
 
 export const PLANS = ["trial", "free", "essentiel", "pro", "souverain"] as const;
 export type Plan = (typeof PLANS)[number];
+export const BILLING_STATUSES = ["none", "pending", "active", "past_due", "canceled"] as const;
+export type BillingStatus = (typeof BILLING_STATUSES)[number];
 
 export const tenants = pgTable("tenants", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -50,6 +52,15 @@ export const tenants = pgTable("tenants", {
   trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
   timezone: text("timezone").notNull().default("Africa/Bamako"),
   locale: text("locale", { enum: ["fr", "en"] }).notNull().default("fr"),
+  // Facturation (sprint 5) — voir src/server/billing/
+  billingStatus: text("billing_status", { enum: BILLING_STATUSES }).notNull().default("none"),
+  /** Offre choisie, en attente du premier paiement. */
+  pendingPlan: text("pending_plan", { enum: PLANS }),
+  /** Identifiants de l'abonnement dans Nafa Billing (interne et externe). */
+  nafaSubscriptionId: text("nafa_subscription_id"),
+  nafaSubscriptionExternalId: text("nafa_subscription_external_id"),
+  paidUntil: timestamp("paid_until", { withTimezone: true }),
+  trialReminderSentAt: timestamp("trial_reminder_sent_at", { withTimezone: true }),
   ...timestamps,
 });
 
@@ -405,6 +416,29 @@ export const kbArticles = pgTable(
   ],
 );
 
+// ─── Facturation (sprint 5) ────────────────────────────────────────────────
+
+/** Copie locale des factures émises par Nafa Billing (affichage et lien de paiement). */
+export const billingInvoices = pgTable(
+  "billing_invoices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    nafaInvoiceId: text("nafa_invoice_id").notNull().unique(),
+    number: text("number").notNull(),
+    status: text("status").notNull(),
+    total: integer("total").notNull(),
+    currency: text("currency").notNull().default("XOF"),
+    paymentUrl: text("payment_url"),
+    periodStart: timestamp("period_start", { withTimezone: true }),
+    periodEnd: timestamp("period_end", { withTimezone: true }),
+    issuedAt: timestamp("issued_at", { withTimezone: true }),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("billing_invoices_tenant_idx").on(t.tenantId)],
+);
+
 /** Tables protégées par la Row-Level Security. Tout ajout ici doit aussi figurer dans une migration RLS. */
 export const TENANT_TABLES = [
   "teams",
@@ -418,4 +452,5 @@ export const TENANT_TABLES = [
   "sla_settings",
   "sla_policies",
   "kb_articles",
+  "billing_invoices",
 ] as const;
