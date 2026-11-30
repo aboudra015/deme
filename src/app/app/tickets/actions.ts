@@ -1,5 +1,6 @@
 "use server";
 
+import { linkAsset } from "@/server/assets";
 import { redirect } from "next/navigation";
 import {
   CHANGE_TYPES,
@@ -104,6 +105,11 @@ export async function createTicketAction(_prev: TicketFormState, fd: FormData): 
       attachments: await readFiles(fd),
     });
     number = ticket.number;
+    const assetId = str(fd, "assetId");
+    if (assetId && features(actor.plan).assets) {
+      // Rattachement de l'équipement : un échec ne doit pas faire perdre le ticket déjà créé.
+      await linkAsset(actor, ticket.id, assetId).catch((err) => console.error(err));
+    }
   } catch (err) {
     return toState(err);
   }

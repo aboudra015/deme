@@ -62,7 +62,11 @@ pnpm lint && pnpm typecheck && pnpm build
   à l'approbation (statut `awaiting_approval` en pause). Changements normaux/urgents : CAB = tous les admins.
 - Changements et problèmes : réservés aux agents et à l'offre Pro (`features(plan).itil`). Résoudre un problème
   résout ses incidents rattachés en y copiant le contournement. Voir `docs/decisions/0006`.
-- Offres et facturation : `src/server/billing/` ; fonctions par offre via `features(plan)` (SLA, rapports),
+- Parc (CMDB légère) : `src/server/assets.ts` (actifs, relations, actifs d'un ticket et actifs impactés par CTE récursive),
+  import GLPI dans `src/server/glpi-import.ts` (CSV fr/en, simulation, réimport sans doublon via `external_id`).
+  Gestion réservée aux agents ; un demandeur ne rattache que ses propres équipements. Offres Essentiel et plus
+  (`features(plan).assets`). Voir `docs/decisions/0007`.
+- Offres et facturation : `src/server/billing/` ; fonctions par offre via `features(plan)` (SLA, rapports, catalogue, parc, ITIL),
   limite d'agents via `canAddStaff()`. Une offre payante n'est activée qu'au webhook `invoice.paid` de Nafa Billing.
 - Une fonctionnalité par branche, commits courts et explicites, pull request relue avant fusion.
 - Décisions d'architecture notées dans `docs/decisions/`.

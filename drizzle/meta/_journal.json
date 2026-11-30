@@ -92,6 +92,20 @@
       "when": 1796036922139,
       "tag": "0012_itil_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796037888233,
+      "tag": "0013_assets",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796037889169,
+      "tag": "0014_assets_rls",
+      "breakpoints": true
     }
   ]
 }
