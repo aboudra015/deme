@@ -17,6 +17,8 @@ interface en français d'abord, tarifs en FCFA, paiement mobile money (via Nafa 
 1. **Isolation des clients.** Toute table métier porte `tenant_id`, la RLS y est activée ET forcée par une
    migration, et la table est listée dans `TENANT_TABLES`. On n'y accède QUE dans `withTenant(tenantId, tx => …)`.
    Jamais de requête sur une table par tenant hors de ce contexte. `tests/rls.test.ts` doit rester vert.
+   Exceptions : les tables globales `user` et `invitations` (lues avant de connaître le tenant) portent `tenant_id`
+   sans RLS — toute requête dessus filtre explicitement par tenant (voir `GLOBAL_TABLES_WITH_TENANT`).
 2. **Rôle PostgreSQL ordinaire.** L'application ne se connecte jamais avec un rôle SUPERUSER ou BYPASSRLS
    (le script de migration refuse de démarrer sinon).
 3. **Autorisation côté serveur.** Chaque page, action serveur et route protégée appelle `requireUser()`
@@ -43,6 +45,8 @@ pnpm lint && pnpm typecheck && pnpm build
 - Code et noms techniques en anglais ; commentaires, messages d'erreur et documentation en français.
 - Logique métier dans `src/server/` (testable sans Next), pages et actions dans `src/app/`.
 - Toute action passe par un `Actor` ({ userId, tenantId, role }) construit depuis `requireUser()`.
+- Emails : `sendMail()` uniquement (jamais d'appel direct à un fournisseur), envoyés après la transaction et sans faire
+  échouer l'action ; le sujet porte toujours `[#n]`. Réception : `src/server/inbound-email.ts`.
 - Tickets : règles ITIL (priorité, transitions) dans `src/server/tickets/rules.ts`, chaque changement journalisé dans `ticket_events`.
 - Une fonctionnalité par branche, commits courts et explicites, pull request relue avant fusion.
 - Décisions d'architecture notées dans `docs/decisions/`.

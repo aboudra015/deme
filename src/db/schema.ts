@@ -115,6 +115,33 @@ export const verification = pgTable("verification", {
   ...timestamps,
 });
 
+/**
+ * Invitations à rejoindre une structure. Table globale (sans RLS) comme `user` : elle est lue
+ * par jeton AVANT que l'invité soit connecté. Toute lecture filtre explicitement par tenant ou par jeton.
+ * Seule l'empreinte SHA-256 du jeton est stockée.
+ */
+export const invitations = pgTable(
+  "invitations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    name: text("name").notNull(),
+    role: text("role", { enum: ROLES }).notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    invitedBy: text("invited_by").references(() => user.id, { onDelete: "set null" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("invitations_tenant_idx").on(t.tenantId)],
+);
+
+/** Tables globales qui portent pourtant un tenant_id (filtre explicite obligatoire dans le code). */
+export const GLOBAL_TABLES_WITH_TENANT = ["user", "invitations"] as const;
+
 // ─── Tables par tenant (RLS) ───────────────────────────────────────────────
 
 const tenantId = () =>

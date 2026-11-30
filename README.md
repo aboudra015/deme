@@ -27,6 +27,13 @@ createdb -O deme deme_test  # une fois
 pnpm test
 ```
 
+## Emails
+
+Sans configuration, les emails s'affichent dans les journaux du serveur. Pour les envoyer et recevoir
+réellement, créer un serveur Postmark puis renseigner `MAIL_DRIVER=postmark`, `POSTMARK_SERVER_TOKEN`, `MAIL_FROM`,
+`INBOUND_EMAIL_ADDRESS` et `INBOUND_EMAIL_SECRET`, et déclarer le webhook entrant
+`https://<domaine>/api/inbound/postmark?token=<INBOUND_EMAIL_SECRET>`. Détails : `docs/decisions/0003`.
+
 ## Déployer sur Render
 
 1. Dans Render : **New → Blueprint**, choisir ce dépôt (`render.yaml` crée le service web et la base).
@@ -37,6 +44,7 @@ pnpm test
 
 - [x] Sprint 0 — socle : multi-tenant avec RLS, inscription d'une structure avec essai de 14 jours, connexion, i18n fr/en, CI, déploiement
 - [x] Sprint 1 — tickets ITIL : incidents et demandes, priorité impact × urgence, cycle de vie, affectation, commentaires et notes internes, pièces jointes, historique complet
-- [ ] Sprint 2 — portail demandeur et création de tickets par email
+- [x] Sprint 2 — utilisateurs et invitations, notifications email, création de tickets par email avec rattachement des réponses
+- [ ] Sprint 3 — délais de service (SLA) : calendriers ouvrés, alertes avant dépassement, escalade
 
 Voir `CLAUDE.md` pour les règles du projet.
