@@ -18,3 +18,6 @@ process.env.WHATSAPP_PHONE_NUMBER_ID = "100200300";
 process.env.WHATSAPP_APP_SECRET = "secret-de-test-whatsapp";
 process.env.WHATSAPP_TEMPLATE = "deme_ticket_update";
 delete process.env.WHATSAPP_TOKEN;
+// Webhooks : envois déclenchés explicitement par les tests ; serveur de réception local autorisé.
+process.env.WEBHOOKS_DISPATCH = "manual";
+process.env.WEBHOOKS_ALLOW_PRIVATE = "1";

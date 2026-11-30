@@ -1,6 +1,8 @@
 "use server";
 
 import { linkAsset } from "@/server/assets";
+import { countCannedUse, listCannedResponses } from "@/server/automation";
+import { isStaff } from "@/server/tickets/rules";
 import { redirect } from "next/navigation";
 import {
   CHANGE_TYPES,
@@ -147,6 +149,20 @@ export async function addCommentAction(_prev: TicketFormState, fd: FormData): Pr
     });
   } catch (err) {
     return toState(err);
+  }
+  // Réponse type : on compte l'utilisation et on applique son statut, relu en base (jamais celui du navigateur).
+  const cannedId = str(fd, "cannedId");
+  if (cannedId && isStaff(actor.role) && features(actor.plan).automation) {
+    try {
+      const canned = (await listCannedResponses(actor)).find((c) => c.id === cannedId);
+      if (canned) {
+        await countCannedUse(actor, canned.id);
+        if (canned.setStatus) await updateTicket(actor, str(fd, "ticketId"), { status: canned.setStatus });
+      }
+    } catch (err) {
+      // Le commentaire est envoyé ; un statut impossible depuis l'état actuel est simplement ignoré.
+      if (!(err instanceof TicketError)) console.error(err);
+    }
   }
   redirect(`/app/tickets/${encodeURIComponent(number)}`);
 }

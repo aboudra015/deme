@@ -21,6 +21,7 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
     ...(isStaff(me.role) && features(me.tenant.plan).itil ? [{ href: "/app/changes", label: t.nav.changes }] : []),
     ...(isStaff(me.role) && features(me.tenant.plan).assets ? [{ href: "/app/assets", label: t.nav.assets }] : []),
     ...(isStaff(me.role) && features(me.tenant.plan).reports ? [{ href: "/app/reports", label: t.nav.reports }] : []),
+    ...(isStaff(me.role) && features(me.tenant.plan).automation ? [{ href: "/app/automation", label: t.nav.automation }] : []),
     ...(me.role === "admin"
       ? [
           { href: "/app/settings", label: t.nav.settings },
@@ -64,8 +65,8 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
       </SiteHeader>
       <nav className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 text-sm">
-          {/* Sur téléphone (ou avec beaucoup de modules), les liens défilent ; « Nouveau ticket » reste toujours visible. */}
-          <div className="flex min-w-0 flex-1 items-center overflow-x-auto whitespace-nowrap">
+          {/* Sur téléphone, les liens défilent ; sur grand écran, ils passent à la ligne. « Nouveau ticket » reste visible. */}
+          <div className="flex min-w-0 flex-1 items-center overflow-x-auto whitespace-nowrap lg:flex-wrap lg:overflow-visible">
             {links.map((l) => (
               <Link key={l.href} href={l.href} className="px-2.5 py-2.5 font-medium text-slate-600 hover:text-teal-800">
                 {l.label}

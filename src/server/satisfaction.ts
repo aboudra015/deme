@@ -5,6 +5,7 @@ import { satisfactionSurveys, tenants, tickets, user, type tickets as ticketsTab
 import { features } from "./billing/plans";
 import { isStaff } from "./tickets/rules";
 import type { Actor } from "./tickets/service";
+import { emitEvent } from "./webhooks";
 
 /**
  * Enquêtes de satisfaction (CSAT) : à la résolution d'un ticket, le demandeur reçoit un lien (email) ou une
@@ -107,7 +108,7 @@ export async function getSurveyByToken(token: string) {
 export async function answerSurveyByToken(token: string, rating: number, comment?: string) {
   const { tenantId, hash } = parseToken(token);
   const c = validate(rating, comment);
-  await withTenant(tenantId, async (tx) => {
+  const ticketIdDone = await withTenant(tenantId, async (tx) => {
     const [s] = await tx.select().from(satisfactionSurveys).where(eq(satisfactionSurveys.tokenHash, hash));
     if (!s) throw new SurveyError("not_found");
     if (Date.now() - s.sentAt.getTime() > ANSWER_WINDOW_MS) throw new SurveyError("expired");
@@ -115,7 +116,9 @@ export async function answerSurveyByToken(token: string, rating: number, comment
       .update(satisfactionSurveys)
       .set({ rating, comment: c, answeredVia: "web", answeredAt: new Date() })
       .where(eq(satisfactionSurveys.id, s.id));
+    return s.ticketId;
   });
+  await emitEvent(tenantId, "survey.answered", { ticket_id: ticketIdDone, rating, comment: c, via: "web" });
 }
 
 /** Enquête d'un ticket pour son demandeur connecté (encart sur la page du ticket). */
@@ -134,7 +137,7 @@ export async function surveyForTicket(actor: Actor, ticketId: string) {
 export async function answerSurveyForTicket(actor: Actor, ticketId: string, rating: number, comment?: string) {
   if (!isUuid(ticketId)) throw new SurveyError("not_found");
   const c = validate(rating, comment);
-  await withTenant(actor.tenantId, async (tx) => {
+  const ticketIdDone = await withTenant(actor.tenantId, async (tx) => {
     const [s] = await tx
       .select()
       .from(satisfactionSurveys)
@@ -145,7 +148,9 @@ export async function answerSurveyForTicket(actor: Actor, ticketId: string, rati
       .update(satisfactionSurveys)
       .set({ rating, comment: c, answeredVia: "web", answeredAt: new Date() })
       .where(eq(satisfactionSurveys.id, s.id));
+    return s.ticketId;
   });
+  await emitEvent(actor.tenantId, "survey.answered", { ticket_id: ticketIdDone, rating, comment: c, via: "web" });
 }
 
 /**
@@ -157,7 +162,7 @@ export async function answerSurveyByWhatsApp(actor: Actor, text: string): Promis
   if (!m) return null;
   const rating = Number(m[1]);
   const comment = m[2]?.trim() || null;
-  return withTenant(actor.tenantId, async (tx) => {
+  const answered = await withTenant(actor.tenantId, async (tx) => {
     const [s] = await tx
       .select()
       .from(satisfactionSurveys)
@@ -175,8 +180,11 @@ export async function answerSurveyByWhatsApp(actor: Actor, text: string): Promis
       .update(satisfactionSurveys)
       .set({ rating, comment: comment?.slice(0, 2000) ?? null, answeredVia: "whatsapp", answeredAt: new Date() })
       .where(eq(satisfactionSurveys.id, s.id));
-    return rating;
+    return s.ticketId;
   });
+  if (!answered) return null;
+  await emitEvent(actor.tenantId, "survey.answered", { ticket_id: answered, rating, comment: comment?.slice(0, 2000) ?? null, via: "whatsapp" });
+  return rating;
 }
 
 /** Indicateurs de satisfaction sur une période (rapports). CSAT = part des notes 4 et 5. */

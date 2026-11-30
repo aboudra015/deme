@@ -36,7 +36,7 @@ interface en français d'abord, tarifs en FCFA, paiement mobile money (via Nafa 
 pnpm dev            # serveur de développement (http://localhost:3000)
 pnpm db:migrate     # applique les migrations sur DATABASE_URL
 pnpm db:seed        # démo : demo@ (admin), agent@ (agent), employe@deme.africa (demandeuse) / demo-deme-2026
-pnpm cron           # tâche planifiée (5 min) : SLA, fins d'essai, usage Nafa
+pnpm cron           # tâche planifiée (5 min) : SLA, fins d'essai, usage Nafa, relances webhooks
 pnpm sla:check      # surveillance SLA seule
 pnpm test           # tests (base DATABASE_URL suffixée _test, ou TEST_DATABASE_URL)
 pnpm lint && pnpm typecheck && pnpm build
@@ -80,7 +80,13 @@ pnpm lint && pnpm typecheck && pnpm build
 - API REST : `src/server/api/` (logique testable sans Next), routes fines dans `src/app/api/v1/`. Clé `deme_<tenant>_<secret>`
   hachée, agit au nom de l'administrateur qui l'a créée ; portée read/write ; 120 requêtes/min ; `Idempotency-Key` ;
   description `/api/v1/openapi.json` générée depuis les énumérations du schéma. Offre Pro (`features(plan).api`).
-- Offres et facturation : `src/server/billing/` ; fonctions par offre via `features(plan)` (SLA, rapports, catalogue, parc, WhatsApp, satisfaction, page d'état, ITIL, API),
+- Automatisations : `src/server/automation.ts` ; règles appliquées dans la transaction de `createTicket` (première règle active
+  qui correspond ; un choix explicite d'agent n'est jamais remplacé ; événement `rule_applied`). Réponses types avec variables
+  {demandeur} {numero} {titre} {agent} ; leur statut est relu en base à l'envoi. Offres Essentiel et plus (`features(plan).automation`).
+- Webhooks sortants : `src/server/webhooks.ts` ; `emitEvent()` APRÈS la transaction (comme les notifications), livraisons en base,
+  signature `Deme-Signature: t=…,v1=HMAC(secret, "t.corps")`, relances par `pnpm cron`, désactivation après 15 échecs.
+  SSRF : HTTPS seulement et adresses privées refusées à la connexion (`safeLookup`). Tests : `WEBHOOKS_DISPATCH=manual`. Offre Pro.
+- Offres et facturation : `src/server/billing/` ; fonctions par offre via `features(plan)` (SLA, rapports, catalogue, parc, WhatsApp, satisfaction, page d'état, automatisations, ITIL, API et webhooks),
   limite d'agents via `canAddStaff()`. Une offre payante n'est activée qu'au webhook `invoice.paid` de Nafa Billing.
 - Une fonctionnalité par branche, commits courts et explicites, pull request relue avant fusion.
 - Décisions d'architecture notées dans `docs/decisions/`.

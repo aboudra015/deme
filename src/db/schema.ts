@@ -331,6 +331,7 @@ export const TICKET_EVENT_TYPES = [
   "attachment_added",
   "sla_warning",
   "sla_breached",
+  "rule_applied",
   "asset_linked",
   "asset_unlinked",
   "approval_requested",
@@ -756,6 +757,106 @@ export const apiKeys = pgTable(
   (t) => [uniqueIndex("api_keys_hash_idx").on(t.keyHash), index("api_keys_tenant_idx").on(t.tenantId)],
 );
 
+// ─── Automatisations ───────────────────────────────────────────────────────
+
+/** Conditions d'une règle : toutes doivent être vraies ; une liste vide ne filtre pas. */
+export type RuleConditions = {
+  types: string[];
+  categoryIds: string[];
+  channels: string[];
+  /** Mots ou expressions cherchés dans le titre et la description (sans tenir compte des accents ni de la casse). */
+  keywords: string[];
+};
+export const ASSIGN_MODES = ["none", "user", "least_loaded"] as const;
+export type AssignMode = (typeof ASSIGN_MODES)[number];
+
+/** Règle de routage appliquée à la création d'un ticket ; la première règle active qui correspond s'applique. */
+export const automationRules = pgTable(
+  "automation_rules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+    conditions: jsonb("conditions").$type<RuleConditions>().notNull(),
+    setTeamId: uuid("set_team_id").references(() => teams.id, { onDelete: "set null" }),
+    assignMode: text("assign_mode", { enum: ASSIGN_MODES }).notNull().default("none"),
+    setAssigneeId: text("set_assignee_id").references(() => user.id, { onDelete: "set null" }),
+    setImpact: integer("set_impact"),
+    setUrgency: integer("set_urgency"),
+    /** Nombre de tickets routés par la règle (pour juger de son utilité). */
+    hits: integer("hits").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index("automation_rules_tenant_idx").on(t.tenantId, t.position)],
+);
+
+/** Réponse type d'un agent ; variables {demandeur}, {numero}, {titre}, {agent}. */
+export const cannedResponses = pgTable(
+  "canned_responses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    /** Statut à appliquer en envoyant la réponse (ex. « en attente » quand on demande une précision). */
+    setStatus: text("set_status", { enum: TICKET_STATUSES }),
+    uses: integer("uses").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index("canned_responses_tenant_idx").on(t.tenantId)],
+);
+
+// ─── Webhooks sortants ─────────────────────────────────────────────────────
+
+export const WEBHOOK_EVENTS = ["ticket.created", "ticket.updated", "ticket.commented", "ticket.resolved", "survey.answered"] as const;
+export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
+export const DELIVERY_STATUSES = ["pending", "success", "failed"] as const;
+
+export const webhookEndpoints = pgTable(
+  "webhook_endpoints",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    url: text("url").notNull(),
+    description: text("description").notNull().default(""),
+    events: jsonb("events").$type<WebhookEvent[]>().notNull(),
+    /** Secret de signature (HMAC-SHA256), conservé en clair : il faut pouvoir signer chaque envoi. */
+    secret: text("secret").notNull(),
+    active: boolean("active").notNull().default(true),
+    /** Échecs consécutifs ; l'adresse est désactivée au-delà d'un seuil. */
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    disabledReason: text("disabled_reason"),
+    ...timestamps,
+  },
+  (t) => [index("webhook_endpoints_tenant_idx").on(t.tenantId)],
+);
+
+export const webhookDeliveries = pgTable(
+  "webhook_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    endpointId: uuid("endpoint_id")
+      .notNull()
+      .references(() => webhookEndpoints.id, { onDelete: "cascade" }),
+    event: text("event", { enum: WEBHOOK_EVENTS }).notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    status: text("status", { enum: DELIVERY_STATUSES }).notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    responseCode: integer("response_code"),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("webhook_deliveries_due_idx").on(t.status, t.nextAttemptAt),
+    index("webhook_deliveries_endpoint_idx").on(t.endpointId, t.createdAt),
+  ],
+);
+
 /** Tables protégées par la Row-Level Security. Tout ajout ici doit aussi figurer dans une migration RLS. */
 export const TENANT_TABLES = [
   "teams",
@@ -781,4 +882,8 @@ export const TENANT_TABLES = [
   "status_incidents",
   "status_incident_updates",
   "api_keys",
+  "automation_rules",
+  "canned_responses",
+  "webhook_endpoints",
+  "webhook_deliveries",
 ] as const;

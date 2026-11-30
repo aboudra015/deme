@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, withTenant } from "@/db/client";
 import { slaPolicies, ticketEvents, tickets } from "@/db/schema";
@@ -37,7 +37,8 @@ afterAll(async () => {
 });
 
 const events = (ticketId: string) =>
-  withTenant(s.tenantId, (tx) => tx.select().from(ticketEvents).where(eq(ticketEvents.ticketId, ticketId)));
+  // Ordre explicite : sans ORDER BY, PostgreSQL peut renvoyer les lignes dans n'importe quel ordre.
+  withTenant(s.tenantId, (tx) => tx.select().from(ticketEvents).where(eq(ticketEvents.ticketId, ticketId)).orderBy(asc(ticketEvents.createdAt)));
 
 describe("échéances", () => {
   it("sont fixées à la création selon la priorité", async () => {
