@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   customType,
+  date,
   index,
   integer,
   jsonb,
@@ -315,6 +316,8 @@ export const TICKET_EVENT_TYPES = [
   "attachment_added",
   "sla_warning",
   "sla_breached",
+  "asset_linked",
+  "asset_unlinked",
   "approval_requested",
   "approved",
   "rejected",
@@ -516,6 +519,84 @@ export const ticketApprovals = pgTable(
   ],
 );
 
+// ─── Parc informatique (CMDB légère) ───────────────────────────────────────
+
+export const ASSET_TYPES = ["computer", "laptop", "server", "printer", "network", "phone", "monitor", "software", "other"] as const;
+export type AssetType = (typeof ASSET_TYPES)[number];
+export const ASSET_STATUSES = ["in_use", "in_stock", "maintenance", "retired"] as const;
+export type AssetStatus = (typeof ASSET_STATUSES)[number];
+/** Relations de configuration : la source dépend de / est reliée à / est installée sur la cible. */
+export const RELATION_KINDS = ["depends_on", "connected_to", "installed_on"] as const;
+export type RelationKind = (typeof RELATION_KINDS)[number];
+
+/** Élément de configuration : poste, serveur, imprimante, équipement réseau, logiciel… */
+export const assets = pgTable(
+  "assets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    /** Numéro d'inventaire (étiquette collée sur le matériel). */
+    tag: text("tag"),
+    name: text("name").notNull(),
+    type: text("type", { enum: ASSET_TYPES }).notNull().default("computer"),
+    status: text("status", { enum: ASSET_STATUSES }).notNull().default("in_use"),
+    serialNumber: text("serial_number"),
+    manufacturer: text("manufacturer"),
+    model: text("model"),
+    location: text("location"),
+    assignedToId: text("assigned_to_id").references(() => user.id, { onDelete: "set null" }),
+    purchaseDate: date("purchase_date", { mode: "string" }),
+    warrantyEnd: date("warranty_end", { mode: "string" }),
+    notes: text("notes").notNull().default(""),
+    /** Identifiant d'origine (ex. « glpi:Computer:42 ») pour réimporter sans doublon. */
+    externalId: text("external_id"),
+    ...timestamps,
+  },
+  (t) => [
+    index("assets_tenant_idx").on(t.tenantId),
+    uniqueIndex("assets_tag_idx").on(t.tenantId, t.tag).where(sql`tag is not null`),
+    uniqueIndex("assets_external_idx").on(t.tenantId, t.externalId).where(sql`external_id is not null`),
+    index("assets_assigned_idx").on(t.assignedToId),
+  ],
+);
+
+export const assetRelations = pgTable(
+  "asset_relations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    sourceId: uuid("source_id")
+      .notNull()
+      .references(() => assets.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id")
+      .notNull()
+      .references(() => assets.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: RELATION_KINDS }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("asset_relations_unique_idx").on(t.sourceId, t.targetId, t.kind),
+    index("asset_relations_target_idx").on(t.targetId),
+  ],
+);
+
+/** Actifs concernés par un ticket. */
+export const ticketAssets = pgTable(
+  "ticket_assets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    assetId: uuid("asset_id")
+      .notNull()
+      .references(() => assets.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("ticket_assets_unique_idx").on(t.ticketId, t.assetId), index("ticket_assets_asset_idx").on(t.assetId)],
+);
+
 /** Tables protégées par la Row-Level Security. Tout ajout ici doit aussi figurer dans une migration RLS. */
 export const TENANT_TABLES = [
   "teams",
@@ -532,4 +613,7 @@ export const TENANT_TABLES = [
   "billing_invoices",
   "service_items",
   "ticket_approvals",
+  "assets",
+  "asset_relations",
+  "ticket_assets",
 ] as const;

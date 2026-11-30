@@ -17,6 +17,7 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
     ...(features(me.tenant.plan).catalog ? [{ href: "/app/catalog", label: t.nav.catalog }] : []),
     { href: "/app/kb", label: t.nav.kb },
     ...(isStaff(me.role) && features(me.tenant.plan).itil ? [{ href: "/app/changes", label: t.nav.changes }] : []),
+    ...(isStaff(me.role) && features(me.tenant.plan).assets ? [{ href: "/app/assets", label: t.nav.assets }] : []),
     ...(isStaff(me.role) && features(me.tenant.plan).reports ? [{ href: "/app/reports", label: t.nav.reports }] : []),
     ...(me.role === "admin"
       ? [

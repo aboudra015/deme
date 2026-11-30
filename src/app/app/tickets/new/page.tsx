@@ -8,6 +8,7 @@ import { getMessages } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
 import { isStaff } from "@/server/tickets/rules";
 import { listMembers, listStaff, listTeamsAndCategories } from "@/server/tickets/service";
+import { assetLabel, myAssets } from "@/server/assets";
 import { createTicketAction } from "../actions";
 
 export default async function NewTicketPage(props: PageProps<"/app/tickets/new">) {
@@ -21,10 +22,12 @@ export default async function NewTicketPage(props: PageProps<"/app/tickets/new">
   const it = t.tickets.itil;
   const f = t.tickets.fields;
 
-  const [{ teams, categories }, agents, members] = await Promise.all([
+  const [{ teams, categories }, agents, members, equipment] = await Promise.all([
     listTeamsAndCategories(me.tenant.id),
     staff ? listStaff(me.tenant.id) : [],
     staff ? listMembers(me.tenant.id) : [],
+    // Le demandeur peut désigner l'un de ses équipements ; les agents rattachent les actifs depuis le ticket.
+    !staff && features(me.tenant.plan).assets ? myAssets({ userId: me.id, tenantId: me.tenant.id, role: me.role }) : [],
   ]);
 
   return (
@@ -163,6 +166,19 @@ export default async function NewTicketPage(props: PageProps<"/app/tickets/new">
                 </select>
               </Field>
             </div>
+          ) : null}
+
+          {equipment.length ? (
+            <Field label={t.assets.myEquipment} hint={t.assets.myEquipmentHint}>
+              <select name="assetId" defaultValue="" className={inputClass}>
+                <option value="">—</option>
+                {equipment.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {assetLabel(e)}
+                  </option>
+                ))}
+              </select>
+            </Field>
           ) : null}
 
           <Field label={f.attachments} hint={f.attachmentsHint}>

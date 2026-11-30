@@ -59,6 +59,7 @@ dans Nafa l'URL de webhook `https://<domaine>/api/webhooks/nafa`. Détails : `do
 - [x] Sprint 4 — base de connaissances (recherche plein texte, suggestions à la saisie d'un ticket), rapports et export CSV
 - [x] Sprint 5 — offres (Gratuit, Essentiel, Pro, Souverain), fin d'essai, paiement Wave / Orange Money via Nafa Billing
 - [x] Sprint 6 — catalogue de services à formulaires dynamiques avec approbation, gestion des changements (CAB, calendrier, risques, conflits), gestion des problèmes (incidents rattachés, résolution en cascade)
-- [ ] Sprint 7 — parc informatique (CMDB légère) et import depuis GLPI
+- [x] Sprint 7 — parc informatique (CMDB légère) : actifs, attribution, garanties, relations et actifs impactés, rattachement aux tickets, import CSV depuis GLPI
+- [ ] Sprint 8 — canal WhatsApp et application mobile légère (PWA)
 
 Voir `CLAUDE.md` pour les règles du projet.

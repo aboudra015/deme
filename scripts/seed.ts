@@ -1,8 +1,9 @@
 import "dotenv/config";
 import { eq } from "drizzle-orm";
 import { closeDb, getDb, withTenant } from "../src/db/client";
-import { categories, kbArticles, serviceItems, teams, tickets, tenants, user } from "../src/db/schema";
+import { assets, categories, kbArticles, serviceItems, teams, tickets, tenants, user } from "../src/db/schema";
 import { saveServiceItem } from "../src/server/catalog";
+import { addRelation, linkAsset, saveAsset } from "../src/server/assets";
 import { createArticle } from "../src/server/kb";
 import { addComment, createTicket, linkToProblem, updateTicket, type Actor } from "../src/server/tickets/service";
 import { addMember, createTenantWithAdmin } from "../src/server/tenants";
@@ -282,6 +283,110 @@ async function main() {
       },
     });
     console.log("Catalogue, problème et changement de démo créés.");
+  }
+
+  // Parc informatique (sprint 7)
+  const hasAssets = await withTenant(tenantId, (tx) =>
+    tx.select({ id: assets.id }).from(assets).limit(1),
+  );
+  if (hasAssets.length === 0) {
+    const year = new Date().getUTCFullYear();
+    const soon = new Date(Date.now() + 20 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const router = await saveAsset(agentActor, null, {
+      tag: "DS-0001",
+      name: "Routeur principal",
+      type: "network",
+      status: "in_use",
+      manufacturer: "Huawei",
+      model: "AR651",
+      location: "Siège > Local technique",
+    });
+    const sw = await saveAsset(agentActor, null, {
+      tag: "DS-0002",
+      name: "Switch 2e étage",
+      type: "network",
+      status: "in_use",
+      manufacturer: "TP-Link",
+      model: "TL-SG1024",
+      location: "Siège > 2e étage",
+    });
+    const printer = await saveAsset(agentActor, null, {
+      tag: "DS-0003",
+      name: "Imprimante 2e étage",
+      type: "printer",
+      status: "in_use",
+      manufacturer: "HP",
+      model: "LaserJet Pro M404",
+      serialNumber: "PHB8K21234",
+      location: "Siège > 2e étage",
+      purchaseDate: `${year - 3}-02-10`,
+      warrantyEnd: soon,
+    });
+    const server = await saveAsset(agentActor, null, {
+      tag: "DS-0004",
+      name: "Serveur de fichiers",
+      type: "server",
+      status: "in_use",
+      manufacturer: "Dell",
+      model: "PowerEdge T150",
+      location: "Siège > Local technique",
+      purchaseDate: `${year - 2}-09-01`,
+      warrantyEnd: `${year + 1}-09-01`,
+    });
+    const laptop = await saveAsset(agentActor, null, {
+      tag: "DS-0010",
+      name: "Portable Mariam Cissé",
+      type: "laptop",
+      status: "in_use",
+      manufacturer: "Lenovo",
+      model: "ThinkPad E14",
+      serialNumber: "PF4XYZ12",
+      assignedToId: employeeId,
+      location: "Siège > Comptabilité",
+      purchaseDate: `${year - 1}-01-15`,
+      warrantyEnd: `${year + 2}-01-15`,
+    });
+    await saveAsset(agentActor, null, {
+      tag: "DS-0011",
+      name: "Portable de remplacement",
+      type: "laptop",
+      status: "in_stock",
+      manufacturer: "HP",
+      model: "ProBook 440",
+      location: "Magasin",
+    });
+    await saveAsset(agentActor, null, {
+      tag: "DS-0012",
+      name: "Écran 24 pouces",
+      type: "monitor",
+      status: "maintenance",
+      manufacturer: "Samsung",
+      model: "S24R350",
+      location: "Atelier",
+    });
+    await addRelation(agentActor, sw.id, router.id, "connected_to");
+    await addRelation(agentActor, printer.id, sw.id, "connected_to");
+    await addRelation(agentActor, server.id, router.id, "depends_on");
+    await addRelation(agentActor, laptop.id, server.id, "depends_on");
+
+    const byTitle = async (title: string) =>
+      (
+        await withTenant(tenantId, (tx) =>
+          tx
+            .select({ id: tickets.id })
+            .from(tickets)
+            .where(eq(tickets.title, title)),
+        )
+      )[0];
+    const outage = await byTitle("Coupure Internet sur tout le bâtiment");
+    if (outage) await linkAsset(agentActor, outage.id, router.id);
+    const print = await byTitle("L'imprimante du 2e étage ne répond plus");
+    if (print) await linkAsset(agentActor, print.id, printer.id);
+    const outlook = await byTitle("Outlook demande sans cesse le mot de passe");
+    if (outlook) await linkAsset(agentActor, outlook.id, laptop.id);
+    console.log("Parc de démo créé.");
   }
 
   const [tenant] = await db.select().from(tenants).where(eq(tenants.id, tenantId));

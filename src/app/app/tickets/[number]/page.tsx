@@ -18,6 +18,8 @@ import { addCommentAction, updateTicketAction } from "../actions";
 import { decideApprovalAction, linkProblemAction, saveItilDetailsAction } from "../itil-actions";
 import { features } from "@/server/billing/plans";
 import Link from "next/link";
+import { linkAssetAction, unlinkAssetAction } from "../../assets/actions";
+import { assetLabel, assetOptions, myAssets, ticketAssetsFor } from "@/server/assets";
 
 export default async function TicketPage(props: PageProps<"/app/tickets/[number]">) {
   const me = await requireUser();
@@ -47,6 +49,13 @@ export default async function TicketPage(props: PageProps<"/app/tickets/[number]
   const itil = features(me.tenant.plan).itil;
   const myApproval = data.approvals.find((a) => a.approverId === me.id && a.status === "pending");
   const problems = staff && itil && ticket.type === "incident" && !frozen ? await openProblems(actor) : [];
+  // Parc : agents, ou demandeur sur son propre ticket (un approbateur n'y a pas accès).
+  const showAssets = features(me.tenant.plan).assets && (staff || ticket.requesterId === me.id);
+  const [ticketAssetsData, assetChoices] = showAssets
+    ? await Promise.all([ticketAssetsFor(actor, ticket.id), frozen ? [] : staff ? assetOptions(actor) : myAssets(actor)])
+    : [null, []];
+  const linkable = ticketAssetsData ? assetChoices.filter((o) => !ticketAssetsData.linked.some((l) => l.id === o.id)) : [];
+  const as = t.assets;
 
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">
@@ -179,6 +188,70 @@ export default async function TicketPage(props: PageProps<"/app/tickets/[number]
                     {problems.map((p) => (
                       <option key={p.id} value={p.id}>
                         {formatTicketNumber(p.number)} {p.title}
+                      </option>
+                    ))}
+                  </select>
+                </ActionForm>
+              ) : null}
+            </section>
+          ) : null}
+
+          {ticketAssetsData && (ticketAssetsData.linked.length || linkable.length) ? (
+            <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5" data-testid="ticket-assets">
+              <h2 className="mb-3 font-semibold">{as.onTicket}</h2>
+              {ticketAssetsData.linked.length ? (
+                <ul className="flex flex-col gap-1 text-sm">
+                  {ticketAssetsData.linked.map((l) => (
+                    <li key={l.id} className="flex items-center justify-between gap-2">
+                      {staff ? (
+                        <Link href={`/app/assets/${l.id}`} className="text-teal-800 hover:underline">
+                          {assetLabel(l)}
+                        </Link>
+                      ) : (
+                        <span>{assetLabel(l)}</span>
+                      )}
+                      <span className="flex items-center gap-3">
+                        <span className="text-xs text-slate-500">{as.types[l.type]}</span>
+                        {staff && !frozen ? (
+                          <ActionForm
+                            action={unlinkAssetAction}
+                            errors={as.errors}
+                            submitLabel={as.unlink}
+                            submitClassName="text-xs text-slate-500 hover:text-red-700"
+                          >
+                            <input type="hidden" name="ticketId" value={ticket.id} />
+                            <input type="hidden" name="number" value={ticket.number} />
+                            <input type="hidden" name="assetId" value={l.id} />
+                          </ActionForm>
+                        ) : null}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {ticketAssetsData.impacted.length ? (
+                <div className="mt-4 rounded-lg bg-amber-50 p-3" data-testid="impacted-assets">
+                  <h3 className="text-sm font-semibold text-amber-900">{as.impacted}</h3>
+                  <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                    {ticketAssetsData.impacted.map((i) => (
+                      <li key={i.id}>
+                        <Link href={`/app/assets/${i.id}`} className="text-amber-900 underline">
+                          {assetLabel(i)}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {linkable.length ? (
+                <ActionForm action={linkAssetAction} errors={as.errors} submitLabel={as.link} className="mt-4 flex flex-wrap items-end gap-3">
+                  <input type="hidden" name="ticketId" value={ticket.id} />
+                  <input type="hidden" name="number" value={ticket.number} />
+                  <select name="assetId" required defaultValue="" aria-label={as.pick} className={`${inputClass} w-auto max-w-full`}>
+                    <option value="">{as.pick}</option>
+                    {linkable.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {assetLabel(o)}
                       </option>
                     ))}
                   </select>
@@ -418,7 +491,10 @@ function eventValue(t: Messages, type: string, raw: string | null, label: string
   if (type === "status_changed" && raw) return t.tickets.statuses[raw as TicketStatus] ?? raw;
   if (type === "priority_changed" && raw) return t.tickets.priorities[Number(raw) as Priority] ?? raw;
   if (type === "assignee_changed" && !raw) return t.tickets.fields.unassigned;
-  return label ?? t.tickets.fields.none;
+  // Agent, équipe, catégorie : nom résolu côté serveur (jamais l'identifiant brut).
+  if (type === "assignee_changed" || type === "team_changed" || type === "category_changed") return label ?? t.tickets.fields.none;
+  // Autres événements (problème, actif, motif de refus) : la valeur enregistrée est déjà lisible.
+  return label ?? raw ?? t.tickets.fields.none;
 }
 
 function TimelineEntry({ item, t, locale, tz }: { item: TimelineItem; t: Messages; locale: string; tz: string }) {
