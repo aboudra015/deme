@@ -7,6 +7,7 @@ import { getMessages } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
 import { supportAddress } from "@/server/mail/mailer";
 import { listMembersWithStatus } from "@/server/members";
+import { features } from "@/server/billing/plans";
 import { getSlaSettings } from "@/server/sla/settings";
 import { changeRoleAction, revokeAction } from "./actions";
 import { InviteForm } from "./invite-form";
@@ -82,6 +83,14 @@ export default async function SettingsPage() {
       <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5" id="sla">
         <h2 className="font-semibold">{st.sla.title}</h2>
         <p className="mb-4 mt-1 text-sm text-slate-600">{st.sla.lead}</p>
+        {!features(me.tenant.plan).sla ? (
+          <p className="mb-4 rounded-lg bg-slate-100 p-3 text-sm text-slate-700">
+            {t.billing.locked}{" "}
+            <a href="/app/billing" className="font-semibold text-teal-800 underline">
+              {t.billing.banner.cta}
+            </a>
+          </p>
+        ) : null}
         <SlaForm
           t={st.sla}
           priorities={t.tickets.priorities}

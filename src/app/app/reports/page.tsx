@@ -5,11 +5,12 @@ import { format } from "@/i18n/messages";
 import { getMessages } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
 import { getReport, PERIODS, type Period } from "@/server/reports";
+import { features } from "@/server/billing/plans";
 import { isStaff } from "@/server/tickets/rules";
 
 export default async function ReportsPage(props: PageProps<"/app/reports">) {
   const me = await requireUser();
-  if (!isStaff(me.role)) redirect("/app");
+  if (!isStaff(me.role) || !features(me.tenant.plan).reports) redirect(me.role === "admin" ? "/app/billing" : "/app");
   const { locale, t } = await getMessages();
   const r = t.reports;
   const sp = await props.searchParams;

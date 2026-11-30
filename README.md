@@ -34,10 +34,15 @@ réellement, créer un serveur Postmark puis renseigner `MAIL_DRIVER=postmark`, 
 `INBOUND_EMAIL_ADDRESS` et `INBOUND_EMAIL_SECRET`, et déclarer le webhook entrant
 `https://<domaine>/api/inbound/postmark?token=<INBOUND_EMAIL_SECRET>`. Détails : `docs/decisions/0003`.
 
-## Tâche planifiée (SLA)
+## Tâche planifiée
 
-`pnpm sla:check` vérifie les échéances et envoie les alertes. Le blueprint Render l'exécute toutes les 5 minutes
-(service `deme-sla-check`). Autre planificateur : `POST /api/cron/sla` avec l'en-tête `Authorization: Bearer <CRON_SECRET>`.
+`pnpm cron` vérifie les SLA, gère les fins d'essai et envoie l'usage à Nafa Billing. Le blueprint Render l'exécute
+toutes les 5 minutes (service `deme-cron`). Autre planificateur : `POST /api/cron/sla` avec l'en-tête `Authorization: Bearer <CRON_SECRET>`.
+
+## Paiement (Nafa Billing)
+
+Renseigner `NAFA_API_URL`, `NAFA_API_KEY` (clé `nafa_sk_…` de Nafa, Paramètres) et `NAFA_WEBHOOK_SECRET`, puis déclarer
+dans Nafa l'URL de webhook `https://<domaine>/api/webhooks/nafa`. Détails : `docs/decisions/0005`.
 
 ## Déployer sur Render
 
@@ -52,6 +57,7 @@ réellement, créer un serveur Postmark puis renseigner `MAIL_DRIVER=postmark`, 
 - [x] Sprint 2 — utilisateurs et invitations, notifications email, création de tickets par email avec rattachement des réponses
 - [x] Sprint 3 — délais de service (SLA) : heures ouvrées et jours fériés du Mali, pause en attente, alertes à 75 %, escalade au dépassement
 - [x] Sprint 4 — base de connaissances (recherche plein texte, suggestions à la saisie d'un ticket), rapports et export CSV
-- [ ] Sprint 5 — essai et facturation : fin d'essai, offres, paiement mobile money via Nafa Billing
+- [x] Sprint 5 — offres (Gratuit, Essentiel, Pro, Souverain), fin d'essai, paiement Wave / Orange Money via Nafa Billing
+- [ ] Sprint 6 — catalogue de services, changements et problèmes
 
 Voir `CLAUDE.md` pour les règles du projet.

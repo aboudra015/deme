@@ -25,16 +25,18 @@ services:
       - fromGroup: deme-shared
       - key: INBOUND_EMAIL_SECRET
         generateValue: true
+      - key: NAFA_WEBHOOK_SECRET
+        sync: false
 
-  # Surveillance des SLA : alertes à 75 % et dépassements, toutes les 5 minutes.
+  # Tâche planifiée toutes les 5 minutes : SLA, fins d'essai, usage envoyé à Nafa Billing.
   - type: cron
-    name: deme-sla-check
+    name: deme-cron
     runtime: node
     plan: starter
     region: frankfurt
     schedule: "*/5 * * * *"
     buildCommand: corepack enable && pnpm install --frozen-lockfile
-    startCommand: pnpm sla:check
+    startCommand: pnpm cron
     envVars:
       - key: NODE_VERSION
         value: "22"
@@ -57,6 +59,11 @@ envVarGroups:
       - key: INBOUND_EMAIL_ADDRESS
         sync: false
       - key: APP_URL
+        sync: false
+      # Nafa Billing (paiement Wave / Orange Money) — voir docs/decisions/0005
+      - key: NAFA_API_URL
+        sync: false
+      - key: NAFA_API_KEY
         sync: false
 
 databases:

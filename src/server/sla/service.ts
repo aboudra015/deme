@@ -9,6 +9,7 @@ import {
   type Priority,
   type TicketStatus,
 } from "@/db/schema";
+import { features } from "../billing/plans";
 import { notifySla } from "../notifications";
 import { addBusinessMinutes, businessMinutesBetween, DEFAULT_CALENDAR, type BusinessCalendar } from "./calendar";
 
@@ -183,9 +184,10 @@ export async function checkTenantSla(tenantId: string, now = new Date()): Promis
 
 /** Vérifie toutes les structures (tâche planifiée toutes les 5 minutes). */
 export async function checkAllSla(now = new Date()) {
-  const all = await getDb().select({ id: tenants.id }).from(tenants);
+  const all = await getDb().select({ id: tenants.id, plan: tenants.plan }).from(tenants);
   const alerts: SlaAlert[] = [];
-  for (const t of all) alerts.push(...(await checkTenantSla(t.id, now)));
+  // Les alertes SLA font partie des offres Essai, Essentiel, Pro et Souverain (pas Gratuit).
+  for (const t of all) if (features(t.plan).sla) alerts.push(...(await checkTenantSla(t.id, now)));
   return alerts;
 }
 

@@ -36,7 +36,8 @@ interface en français d'abord, tarifs en FCFA, paiement mobile money (via Nafa 
 pnpm dev            # serveur de développement (http://localhost:3000)
 pnpm db:migrate     # applique les migrations sur DATABASE_URL
 pnpm db:seed        # démo : demo@ (admin), agent@ (agent), employe@deme.africa (demandeuse) / demo-deme-2026
-pnpm sla:check      # surveillance SLA (tâche planifiée toutes les 5 min)
+pnpm cron           # tâche planifiée (5 min) : SLA, fins d'essai, usage Nafa
+pnpm sla:check      # surveillance SLA seule
 pnpm test           # tests (base DATABASE_URL suffixée _test, ou TEST_DATABASE_URL)
 pnpm lint && pnpm typecheck && pnpm build
 ```
@@ -55,5 +56,7 @@ pnpm lint && pnpm typecheck && pnpm build
   Les demandeurs ne voient que les articles publiés ET publics.
 - Rapports : `src/server/reports.ts` (agents et admins) ; graphiques SVG sans bibliothèque dans `src/components/charts.tsx`.
   CSV : séparateur « ; », BOM UTF-8, cellules commençant par = + - @ neutralisées.
+- Offres et facturation : `src/server/billing/` ; fonctions par offre via `features(plan)` (SLA, rapports),
+  limite d'agents via `canAddStaff()`. Une offre payante n'est activée qu'au webhook `invoice.paid` de Nafa Billing.
 - Une fonctionnalité par branche, commits courts et explicites, pull request relue avant fusion.
 - Décisions d'architecture notées dans `docs/decisions/`.
