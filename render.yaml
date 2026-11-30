@@ -21,7 +21,33 @@ services:
         generateValue: true
       - key: BETTER_AUTH_URL
         sync: false # URL publique, ex. https://deme.onrender.com
-      # Emails (voir docs/decisions/0003) — laisser MAIL_DRIVER=log tant que Postmark n'est pas configuré
+      # Emails (voir docs/decisions/0003) : variables du groupe deme-shared
+      - fromGroup: deme-shared
+      - key: INBOUND_EMAIL_SECRET
+        generateValue: true
+
+  # Surveillance des SLA : alertes à 75 % et dépassements, toutes les 5 minutes.
+  - type: cron
+    name: deme-sla-check
+    runtime: node
+    plan: starter
+    region: frankfurt
+    schedule: "*/5 * * * *"
+    buildCommand: corepack enable && pnpm install --frozen-lockfile
+    startCommand: pnpm sla:check
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: deme-db
+          property: connectionString
+      - fromGroup: deme-shared
+
+envVarGroups:
+  # Variables partagées entre le site et la tâche planifiée (emails des alertes SLA).
+  - name: deme-shared
+    envVars:
       - key: MAIL_DRIVER
         value: log
       - key: POSTMARK_SERVER_TOKEN
@@ -30,8 +56,8 @@ services:
         sync: false
       - key: INBOUND_EMAIL_ADDRESS
         sync: false
-      - key: INBOUND_EMAIL_SECRET
-        generateValue: true
+      - key: APP_URL
+        sync: false
 
 databases:
   - name: deme-db

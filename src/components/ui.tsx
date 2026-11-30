@@ -67,3 +67,63 @@ export function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} Ko`;
   return `${(bytes / 1024 / 1024).toFixed(1)} Mo`;
 }
+
+/** Heure de la requête (les composants serveur sont rendus à chaque requête). */
+export const currentTime = () => new Date();
+
+/** Durée lisible : « 45 min », « 2 h 15 », « 3 j ». */
+export function formatDuration(ms: number) {
+  const minutes = Math.max(1, Math.round(Math.abs(ms) / 60_000));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    const rest = minutes % 60;
+    return rest ? `${hours} h ${String(rest).padStart(2, "0")}` : `${hours} h`;
+  }
+  return `${Math.round(hours / 24)} j`;
+}
+
+export type SlaFields = {
+  status: TicketStatus;
+  firstResponseAt: Date | null;
+  responseDueAt: Date | null;
+  resolutionDueAt: Date | null;
+  slaPausedAt: Date | null;
+  responseBreachedAt: Date | null;
+  resolutionBreachedAt: Date | null;
+};
+
+/** Prochaine échéance d'un ticket actif : « reste 2 h », « en retard », « en pause ». */
+export function SlaBadge({
+  ticket,
+  labels,
+  now = currentTime(),
+}: {
+  ticket: SlaFields;
+  labels: { paused: string; left: string; overdue: string };
+  now?: Date;
+}) {
+  if (ticket.status === "closed" || ticket.status === "cancelled" || ticket.status === "resolved") return null;
+  if (ticket.slaPausedAt || ticket.status === "pending") {
+    return <span className="whitespace-nowrap text-xs text-slate-500">⏸ {labels.paused}</span>;
+  }
+  const due = ticket.firstResponseAt ? ticket.resolutionDueAt : ticket.responseDueAt;
+  if (!due) return null;
+  const left = due.getTime() - now.getTime();
+  const breached =
+    left <= 0 || Boolean(ticket.resolutionBreachedAt) || (!ticket.firstResponseAt && Boolean(ticket.responseBreachedAt));
+  if (breached) {
+    return (
+      <span className="whitespace-nowrap rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-red-200">
+        ⛔ {labels.overdue}
+      </span>
+    );
+  }
+  const soon = left < 60 * 60_000;
+  return (
+    <span className={`whitespace-nowrap text-xs ${soon ? "font-semibold text-amber-700" : "text-slate-600"}`}>
+      {soon ? "⚠ " : ""}
+      {labels.left.replace("{d}", formatDuration(left))}
+    </span>
+  );
+}

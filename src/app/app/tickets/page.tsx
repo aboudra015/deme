@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/session";
 import { isStaff } from "@/server/tickets/rules";
 import { listTickets, type TicketScope } from "@/server/tickets/service";
 
-const SCOPES: TicketScope[] = ["open", "mine", "unassigned", "all"];
+const SCOPES: TicketScope[] = ["open", "mine", "unassigned", "breached", "all"];
 
 export default async function TicketsPage(props: PageProps<"/app/tickets">) {
   const me = await requireUser();

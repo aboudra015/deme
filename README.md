@@ -34,6 +34,11 @@ réellement, créer un serveur Postmark puis renseigner `MAIL_DRIVER=postmark`, 
 `INBOUND_EMAIL_ADDRESS` et `INBOUND_EMAIL_SECRET`, et déclarer le webhook entrant
 `https://<domaine>/api/inbound/postmark?token=<INBOUND_EMAIL_SECRET>`. Détails : `docs/decisions/0003`.
 
+## Tâche planifiée (SLA)
+
+`pnpm sla:check` vérifie les échéances et envoie les alertes. Le blueprint Render l'exécute toutes les 5 minutes
+(service `deme-sla-check`). Autre planificateur : `POST /api/cron/sla` avec l'en-tête `Authorization: Bearer <CRON_SECRET>`.
+
 ## Déployer sur Render
 
 1. Dans Render : **New → Blueprint**, choisir ce dépôt (`render.yaml` crée le service web et la base).
@@ -45,6 +50,7 @@ réellement, créer un serveur Postmark puis renseigner `MAIL_DRIVER=postmark`, 
 - [x] Sprint 0 — socle : multi-tenant avec RLS, inscription d'une structure avec essai de 14 jours, connexion, i18n fr/en, CI, déploiement
 - [x] Sprint 1 — tickets ITIL : incidents et demandes, priorité impact × urgence, cycle de vie, affectation, commentaires et notes internes, pièces jointes, historique complet
 - [x] Sprint 2 — utilisateurs et invitations, notifications email, création de tickets par email avec rattachement des réponses
-- [ ] Sprint 3 — délais de service (SLA) : calendriers ouvrés, alertes avant dépassement, escalade
+- [x] Sprint 3 — délais de service (SLA) : heures ouvrées et jours fériés du Mali, pause en attente, alertes à 75 %, escalade au dépassement
+- [ ] Sprint 4 — base de connaissances et tableaux de bord
 
 Voir `CLAUDE.md` pour les règles du projet.

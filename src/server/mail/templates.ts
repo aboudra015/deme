@@ -29,6 +29,14 @@ const T: Record<Locale, Record<string, Template>> = {
       subject: "[#{number}] Message du demandeur : {title}",
       text: "Bonjour {name},\n\n{author} a écrit sur le ticket #{number} :\n\n{body}\n\nOuvrir le ticket : {url}",
     },
+    slaWarning: {
+      subject: "[#{number}] ⚠ Échéance proche ({kind}) : {title}",
+      text: "Bonjour {name},\n\nLe ticket #{number} « {title} » (priorité {priority}) atteint 75 % de son délai de {kind}.\nÉchéance : {due}.\n\nOuvrir le ticket : {url}",
+    },
+    slaBreached: {
+      subject: "[#{number}] ⛔ Délai dépassé ({kind}) : {title}",
+      text: "Bonjour {name},\n\nLe délai de {kind} du ticket #{number} « {title} » (priorité {priority}) est dépassé depuis {due}.\nAgent affecté : {assignee}.\n\nOuvrir le ticket : {url}",
+    },
     resolved: {
       subject: "[#{number}] Demande résolue : {title}",
       text: "Bonjour {name},\n\nVotre demande #{number} « {title} » est indiquée comme résolue.\nSi le problème persiste, répondez à cet email : le ticket sera rouvert.\n\nSuivre la demande : {url}",
@@ -54,6 +62,14 @@ const T: Record<Locale, Record<string, Template>> = {
     requesterReply: {
       subject: "[#{number}] Message from the requester: {title}",
       text: "Hello {name},\n\n{author} wrote on ticket #{number}:\n\n{body}\n\nOpen the ticket: {url}",
+    },
+    slaWarning: {
+      subject: "[#{number}] ⚠ Deadline approaching ({kind}): {title}",
+      text: "Hello {name},\n\nTicket #{number} \"{title}\" (priority {priority}) has used 75% of its {kind} time.\nDue: {due}.\n\nOpen the ticket: {url}",
+    },
+    slaBreached: {
+      subject: "[#{number}] ⛔ Deadline missed ({kind}): {title}",
+      text: "Hello {name},\n\nThe {kind} deadline of ticket #{number} \"{title}\" (priority {priority}) was missed at {due}.\nAssigned agent: {assignee}.\n\nOpen the ticket: {url}",
     },
     resolved: {
       subject: "[#{number}] Request resolved: {title}",

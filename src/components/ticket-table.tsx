@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Messages } from "@/i18n/messages";
 import { formatTicketNumber } from "@/server/tickets/rules";
 import type { listTickets } from "@/server/tickets/service";
-import { formatDate, PriorityBadge, StatusBadge } from "./ui";
+import { formatDate, PriorityBadge, SlaBadge, StatusBadge } from "./ui";
 
 type Row = Awaited<ReturnType<typeof listTickets>>[number];
 
@@ -36,6 +36,7 @@ export function TicketTable({
             <th className="px-3 py-2">{c.title}</th>
             <th className="px-3 py-2">{c.priority}</th>
             <th className="px-3 py-2">{c.status}</th>
+            {staff ? <th className="px-3 py-2">{c.sla}</th> : null}
             {staff ? <th className="hidden px-3 py-2 md:table-cell">{c.requester}</th> : null}
             <th className="hidden px-3 py-2 md:table-cell">{c.assignee}</th>
             <th className="hidden px-3 py-2 lg:table-cell">{c.updated}</th>
@@ -60,6 +61,11 @@ export function TicketTable({
               <td className="px-3 py-2">
                 <StatusBadge status={r.status} label={t.tickets.statuses[r.status]} />
               </td>
+              {staff ? (
+                <td className="px-3 py-2">
+                  <SlaBadge ticket={r} labels={t.tickets.sla} />
+                </td>
+              ) : null}
               {staff ? <td className="hidden px-3 py-2 md:table-cell">{r.requesterName}</td> : null}
               <td className="hidden px-3 py-2 text-slate-600 md:table-cell">
                 {r.assigneeName ?? t.tickets.fields.unassigned}
