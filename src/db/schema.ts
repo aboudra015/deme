@@ -1,13 +1,20 @@
 import {
   boolean,
+  customType,
   index,
+  integer,
   pgTable,
   primaryKey,
   text,
   timestamp,
   uuid,
+  uniqueIndex,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => "bytea",
+});
 
 /*
  * Modèle de données — sprint 0.
@@ -157,5 +164,151 @@ export const categories = pgTable(
   (t) => [index("categories_tenant_idx").on(t.tenantId)],
 );
 
+// ─── Tickets (sprint 1) ────────────────────────────────────────────────────
+
+export const TICKET_TYPES = ["incident", "request"] as const;
+export type TicketType = (typeof TICKET_TYPES)[number];
+
+/** Cycle de vie ITIL. Les transitions autorisées sont dans src/server/tickets/rules.ts. */
+export const TICKET_STATUSES = [
+  "new",
+  "assigned",
+  "in_progress",
+  "pending",
+  "resolved",
+  "closed",
+  "cancelled",
+] as const;
+export type TicketStatus = (typeof TICKET_STATUSES)[number];
+
+/** Impact et urgence : 1 = élevé, 2 = moyen, 3 = faible. Priorité : 1 (critique) à 4 (basse). */
+export const LEVELS = [1, 2, 3] as const;
+export type Level = (typeof LEVELS)[number];
+export type Priority = 1 | 2 | 3 | 4;
+
+export const TICKET_CHANNELS = ["portal", "agent", "email", "whatsapp"] as const;
+export type TicketChannel = (typeof TICKET_CHANNELS)[number];
+
+/** Dernier numéro de ticket attribué, par structure (numérotation #1, #2… propre à chaque client). */
+export const ticketCounters = pgTable("ticket_counters", {
+  tenantId: uuid("tenant_id")
+    .primaryKey()
+    .references(() => tenants.id, { onDelete: "cascade" }),
+  lastNumber: integer("last_number").notNull().default(0),
+});
+
+export const tickets = pgTable(
+  "tickets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    number: integer("number").notNull(),
+    type: text("type", { enum: TICKET_TYPES }).notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    status: text("status", { enum: TICKET_STATUSES }).notNull().default("new"),
+    impact: integer("impact").$type<Level>().notNull().default(2),
+    urgency: integer("urgency").$type<Level>().notNull().default(2),
+    priority: integer("priority").$type<Priority>().notNull().default(3),
+    channel: text("channel", { enum: TICKET_CHANNELS }).notNull().default("portal"),
+    requesterId: text("requester_id")
+      .notNull()
+      .references(() => user.id),
+    assigneeId: text("assignee_id").references(() => user.id, { onDelete: "set null" }),
+    teamId: uuid("team_id").references(() => teams.id, { onDelete: "set null" }),
+    categoryId: uuid("category_id").references(() => categories.id, { onDelete: "set null" }),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("tickets_tenant_number_idx").on(t.tenantId, t.number),
+    index("tickets_tenant_status_idx").on(t.tenantId, t.status),
+    index("tickets_requester_idx").on(t.requesterId),
+    index("tickets_assignee_idx").on(t.assigneeId),
+  ],
+);
+
+export const TICKET_EVENT_TYPES = [
+  "created",
+  "status_changed",
+  "assignee_changed",
+  "team_changed",
+  "category_changed",
+  "priority_changed",
+  "commented",
+  "attachment_added",
+] as const;
+export type TicketEventType = (typeof TICKET_EVENT_TYPES)[number];
+
+/** Journal complet et immuable de la vie d'un ticket (qui, quoi, avant, après, quand). */
+export const ticketEvents = pgTable(
+  "ticket_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    actorId: text("actor_id").references(() => user.id, { onDelete: "set null" }),
+    type: text("type", { enum: TICKET_EVENT_TYPES }).notNull(),
+    fromValue: text("from_value"),
+    toValue: text("to_value"),
+    /** Un événement lié à un commentaire interne n'est pas montré au demandeur. */
+    isInternal: boolean("is_internal").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ticket_events_ticket_idx").on(t.ticketId, t.createdAt)],
+);
+
+export const ticketComments = pgTable(
+  "ticket_comments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    authorId: text("author_id").references(() => user.id, { onDelete: "set null" }),
+    body: text("body").notNull(),
+    isInternal: boolean("is_internal").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ticket_comments_ticket_idx").on(t.ticketId, t.createdAt)],
+);
+
+/**
+ * Pièces jointes. Stockées en base (bytea) pour le MVP : sauvegardes et isolation RLS incluses.
+ * Passage prévu vers un stockage objet (R2) quand les volumes le justifieront — voir docs/decisions/0002.
+ */
+export const ticketAttachments = pgTable(
+  "ticket_attachments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    commentId: uuid("comment_id").references(() => ticketComments.id, { onDelete: "set null" }),
+    uploadedBy: text("uploaded_by").references(() => user.id, { onDelete: "set null" }),
+    filename: text("filename").notNull(),
+    mimeType: text("mime_type").notNull(),
+    size: integer("size").notNull(),
+    isInternal: boolean("is_internal").notNull().default(false),
+    content: bytea("content").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ticket_attachments_ticket_idx").on(t.ticketId)],
+);
+
 /** Tables protégées par la Row-Level Security. Tout ajout ici doit aussi figurer dans une migration RLS. */
-export const TENANT_TABLES = ["teams", "team_members", "categories"] as const;
+export const TENANT_TABLES = [
+  "teams",
+  "team_members",
+  "categories",
+  "ticket_counters",
+  "tickets",
+  "ticket_events",
+  "ticket_comments",
+  "ticket_attachments",
+] as const;

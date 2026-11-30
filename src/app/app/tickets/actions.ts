@@ -1,0 +1,111 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { LEVELS, TICKET_STATUSES, TICKET_TYPES, type Level, type TicketStatus, type TicketType } from "@/db/schema";
+import { requireUser } from "@/lib/session";
+import {
+  addComment,
+  createTicket,
+  TicketError,
+  updateTicket,
+  type Actor,
+  type FileInput,
+  type TicketErrorCode,
+} from "@/server/tickets/service";
+
+export type TicketFormState = { error?: TicketErrorCode | "too_many_files" | "unknown" } | undefined;
+
+const MAX_FILES = 3;
+
+async function currentActor(): Promise<Actor> {
+  const me = await requireUser();
+  return { userId: me.id, tenantId: me.tenant.id, role: me.role };
+}
+
+const str = (fd: FormData, key: string) => {
+  const v = fd.get(key);
+  return typeof v === "string" ? v : "";
+};
+const optionalId = (fd: FormData, key: string) => str(fd, key) || null;
+const level = (fd: FormData, key: string): Level | undefined => {
+  const n = Number(str(fd, key));
+  return (LEVELS as readonly number[]).includes(n) ? (n as Level) : undefined;
+};
+
+async function readFiles(fd: FormData): Promise<FileInput[]> {
+  const files = fd.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
+  if (files.length > MAX_FILES) throw new TicketError("invalid", "too_many_files");
+  return Promise.all(
+    files.map(async (f) => ({
+      filename: f.name,
+      mimeType: f.type || "application/octet-stream",
+      content: Buffer.from(await f.arrayBuffer()),
+    })),
+  );
+}
+
+function toState(err: unknown): TicketFormState {
+  if (err instanceof TicketError) {
+    return { error: err.message === "too_many_files" ? "too_many_files" : err.code };
+  }
+  console.error(err);
+  return { error: "unknown" };
+}
+
+export async function createTicketAction(_prev: TicketFormState, fd: FormData): Promise<TicketFormState> {
+  const actor = await currentActor();
+  const type = str(fd, "type");
+  let number: number;
+  try {
+    const ticket = await createTicket(actor, {
+      type: (TICKET_TYPES as readonly string[]).includes(type) ? (type as TicketType) : ("" as TicketType),
+      title: str(fd, "title"),
+      description: str(fd, "description"),
+      categoryId: optionalId(fd, "categoryId"),
+      urgency: level(fd, "urgency"),
+      impact: level(fd, "impact"),
+      teamId: optionalId(fd, "teamId"),
+      assigneeId: optionalId(fd, "assigneeId"),
+      requesterId: optionalId(fd, "requesterId"),
+      attachments: await readFiles(fd),
+    });
+    number = ticket.number;
+  } catch (err) {
+    return toState(err);
+  }
+  redirect(`/app/tickets/${number}`);
+}
+
+export async function updateTicketAction(_prev: TicketFormState, fd: FormData): Promise<TicketFormState> {
+  const actor = await currentActor();
+  const status = str(fd, "status");
+  const number = str(fd, "number");
+  try {
+    await updateTicket(actor, str(fd, "ticketId"), {
+      status: (TICKET_STATUSES as readonly string[]).includes(status) ? (status as TicketStatus) : undefined,
+      assigneeId: optionalId(fd, "assigneeId"),
+      teamId: optionalId(fd, "teamId"),
+      categoryId: optionalId(fd, "categoryId"),
+      impact: level(fd, "impact"),
+      urgency: level(fd, "urgency"),
+    });
+  } catch (err) {
+    return toState(err);
+  }
+  redirect(`/app/tickets/${encodeURIComponent(number)}`);
+}
+
+export async function addCommentAction(_prev: TicketFormState, fd: FormData): Promise<TicketFormState> {
+  const actor = await currentActor();
+  const number = str(fd, "number");
+  try {
+    await addComment(actor, str(fd, "ticketId"), {
+      body: str(fd, "body"),
+      isInternal: fd.get("isInternal") === "on",
+      attachments: await readFiles(fd),
+    });
+  } catch (err) {
+    return toState(err);
+  }
+  redirect(`/app/tickets/${encodeURIComponent(number)}`);
+}

@@ -15,6 +15,20 @@
       "when": 1796030720199,
       "tag": "0001_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796032502953,
+      "tag": "0002_tickets",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796032503721,
+      "tag": "0003_tickets_rls",
+      "breakpoints": true
     }
   ]
 }
