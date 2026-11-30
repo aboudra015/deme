@@ -33,7 +33,7 @@ interface en français d'abord, tarifs en FCFA, paiement mobile money (via Nafa 
 ```bash
 pnpm dev            # serveur de développement (http://localhost:3000)
 pnpm db:migrate     # applique les migrations sur DATABASE_URL
-pnpm db:seed        # crée la structure de démo (demo@deme.africa / demo-deme-2026)
+pnpm db:seed        # démo : demo@ (admin), agent@ (agent), employe@deme.africa (demandeuse) / demo-deme-2026
 pnpm test           # tests (base DATABASE_URL suffixée _test, ou TEST_DATABASE_URL)
 pnpm lint && pnpm typecheck && pnpm build
 ```
@@ -42,5 +42,7 @@ pnpm lint && pnpm typecheck && pnpm build
 
 - Code et noms techniques en anglais ; commentaires, messages d'erreur et documentation en français.
 - Logique métier dans `src/server/` (testable sans Next), pages et actions dans `src/app/`.
+- Toute action passe par un `Actor` ({ userId, tenantId, role }) construit depuis `requireUser()`.
+- Tickets : règles ITIL (priorité, transitions) dans `src/server/tickets/rules.ts`, chaque changement journalisé dans `ticket_events`.
 - Une fonctionnalité par branche, commits courts et explicites, pull request relue avant fusion.
 - Décisions d'architecture notées dans `docs/decisions/`.

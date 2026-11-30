@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { closeDb, getDb, withTenant } from "@/db/client";
 import { categories, teamMembers, teams, tenants, user } from "@/db/schema";
-import { createTenantWithAdmin, DEFAULT_CATEGORIES, slugify, trialDaysLeft } from "@/server/tenants";
+import { addMember, createTenantWithAdmin, DEFAULT_CATEGORIES, slugify, trialDaysLeft } from "@/server/tenants";
 
 const created: string[] = [];
 const email = () => `test-${crypto.randomUUID()}@exemple.ml`;
@@ -66,6 +66,20 @@ describe("inscription d'une structure", () => {
 
     expect(second).toEqual({ ok: false, error: "email_taken" });
     expect(after).toHaveLength(before.length);
+  });
+
+  it("ajoute un agent à une structure existante", async () => {
+    const res = await createTenantWithAdmin({
+      organization: "Avec agent",
+      name: "Admin",
+      email: email(),
+      password: "motdepasse-solide",
+    });
+    if (!res.ok) throw new Error(res.error);
+    created.push(res.tenantId);
+    const id = await addMember(res.tenantId, { name: "Seydou", email: email(), password: "motdepasse-solide", role: "agent" });
+    const [agent] = await getDb().select().from(user).where(eq(user.id, id));
+    expect(agent).toMatchObject({ tenantId: res.tenantId, role: "agent" });
   });
 
   it("refuse des données invalides", async () => {

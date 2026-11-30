@@ -11,7 +11,7 @@ Prérequis : Node.js 22, pnpm 10, PostgreSQL 16 (ou Docker).
 pnpm install
 cp .env.example .env        # puis renseigner BETTER_AUTH_SECRET
 pnpm db:migrate
-pnpm db:seed                # structure de démo : demo@deme.africa / demo-deme-2026
+pnpm db:seed                # démo : demo@, agent@, employe@deme.africa / demo-deme-2026
 pnpm dev
 ```
 
@@ -36,6 +36,7 @@ pnpm test
 ## Avancement
 
 - [x] Sprint 0 — socle : multi-tenant avec RLS, inscription d'une structure avec essai de 14 jours, connexion, i18n fr/en, CI, déploiement
-- [ ] Sprint 1 — tickets ITIL (incidents, demandes, priorités, affectation, historique)
+- [x] Sprint 1 — tickets ITIL : incidents et demandes, priorité impact × urgence, cycle de vie, affectation, commentaires et notes internes, pièces jointes, historique complet
+- [ ] Sprint 2 — portail demandeur et création de tickets par email
 
 Voir `CLAUDE.md` pour les règles du projet.

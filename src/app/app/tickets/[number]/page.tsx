@@ -1,0 +1,259 @@
+import { notFound } from "next/navigation";
+import { ActionForm } from "@/components/action-form";
+import { Field, formatDate, formatSize, inputClass, PriorityBadge, StatusBadge } from "@/components/ui";
+import { LEVELS, type Priority, type TicketStatus } from "@/db/schema";
+import { format, type Messages } from "@/i18n/messages";
+import { getMessages } from "@/i18n/server";
+import { requireUser } from "@/lib/session";
+import { formatTicketNumber, isStaff, TRANSITIONS } from "@/server/tickets/rules";
+import {
+  getTicket,
+  listStaff,
+  listTeamsAndCategories,
+  TicketError,
+  type TimelineItem,
+} from "@/server/tickets/service";
+import { addCommentAction, updateTicketAction } from "../actions";
+
+export default async function TicketPage(props: PageProps<"/app/tickets/[number]">) {
+  const me = await requireUser();
+  const { locale, t } = await getMessages();
+  const { number } = await props.params;
+  const actor = { userId: me.id, tenantId: me.tenant.id, role: me.role };
+  const staff = isStaff(me.role);
+  const tz = me.tenant.timezone;
+
+  let data: Awaited<ReturnType<typeof getTicket>>;
+  try {
+    data = await getTicket(actor, Number(number));
+  } catch (err) {
+    if (err instanceof TicketError) notFound();
+    throw err;
+  }
+  const { ticket } = data;
+  const frozen = ticket.status === "closed" || ticket.status === "cancelled";
+  const f = t.tickets.fields;
+
+  const [refs, agents] = staff && !frozen
+    ? await Promise.all([listTeamsAndCategories(me.tenant.id), listStaff(me.tenant.id)])
+    : [null, []];
+
+  const statusOptions: TicketStatus[] = [ticket.status, ...TRANSITIONS[ticket.status]];
+
+  return (
+    <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">
+      <p className="font-mono text-sm text-slate-500">
+        {formatTicketNumber(ticket.number)} · {t.tickets.types[ticket.type]}
+      </p>
+      <h1 className="mt-1 text-2xl font-bold">{ticket.title}</h1>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <StatusBadge status={ticket.status} label={t.tickets.statuses[ticket.status]} />
+        <PriorityBadge priority={ticket.priority} label={t.tickets.priorities[ticket.priority]} />
+      </div>
+
+      <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_320px]">
+        <div className="min-w-0">
+          {ticket.description ? (
+            <div className="whitespace-pre-wrap rounded-xl border border-slate-200 bg-white p-5 text-slate-800">
+              {ticket.description}
+            </div>
+          ) : null}
+          {data.attachments.length ? <Attachments files={data.attachments} /> : null}
+
+          <h2 className="mt-8 text-lg font-semibold">{t.tickets.history}</h2>
+          <ol className="mt-3 flex flex-col gap-3">
+            {data.timeline.map((item) => (
+              <TimelineEntry key={item.id} item={item} t={t} locale={locale} tz={tz} />
+            ))}
+          </ol>
+
+          {frozen ? (
+            <p className="mt-6 rounded-lg bg-slate-100 p-4 text-sm text-slate-600">{t.tickets.frozen}</p>
+          ) : (
+            <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+              <h3 className="mb-3 font-semibold">{t.tickets.addComment}</h3>
+              <ActionForm action={addCommentAction} errors={t.tickets.errors} submitLabel={t.tickets.send}>
+                <input type="hidden" name="ticketId" value={ticket.id} />
+                <input type="hidden" name="number" value={ticket.number} />
+                <textarea
+                  name="body"
+                  rows={4}
+                  aria-label={t.tickets.addComment}
+                  placeholder={t.tickets.commentPlaceholder}
+                  className={inputClass}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <input type="file" name="files" multiple className="text-sm" aria-label={f.attachments} />
+                  {staff ? (
+                    <label className="flex items-center gap-2 text-sm text-slate-700">
+                      <input type="checkbox" name="isInternal" />
+                      {t.tickets.internalNote}
+                    </label>
+                  ) : null}
+                </div>
+              </ActionForm>
+            </section>
+          )}
+        </div>
+
+        <aside className="flex flex-col gap-6">
+          <section className="rounded-xl border border-slate-200 bg-white p-5">
+            <h2 className="mb-3 font-semibold">{t.tickets.details}</h2>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+              <Detail label={f.requester} value={data.requesterName ?? f.none} />
+              <Detail label={f.assignee} value={data.assigneeName ?? f.unassigned} />
+              <Detail label={f.team} value={data.teamName ?? f.none} />
+              <Detail label={f.category} value={data.categoryName ?? f.none} />
+              <Detail label={f.impact} value={t.tickets.levels[ticket.impact]} />
+              <Detail label={f.urgency} value={t.tickets.levels[ticket.urgency]} />
+              <Detail label={f.channel} value={t.tickets.channels[ticket.channel]} />
+              <Detail label={f.created} value={formatDate(ticket.createdAt, locale, tz)} />
+            </dl>
+          </section>
+
+          {staff && !frozen && refs ? (
+            <section className="rounded-xl border border-teal-200 bg-white p-5">
+              <h2 className="mb-3 font-semibold">{t.tickets.manage}</h2>
+              <ActionForm
+                action={updateTicketAction}
+                errors={t.tickets.errors}
+                submitLabel={t.tickets.save}
+                className="flex flex-col gap-3"
+              >
+                <input type="hidden" name="ticketId" value={ticket.id} />
+                <input type="hidden" name="number" value={ticket.number} />
+                <Field label={f.status}>
+                  <select name="status" defaultValue={ticket.status} className={inputClass}>
+                    {statusOptions.map((st) => (
+                      <option key={st} value={st}>
+                        {t.tickets.statuses[st]}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label={f.assignee}>
+                  <select name="assigneeId" defaultValue={ticket.assigneeId ?? ""} className={inputClass}>
+                    <option value="">{f.unassigned}</option>
+                    {agents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label={f.team}>
+                  <select name="teamId" defaultValue={ticket.teamId ?? ""} className={inputClass}>
+                    <option value="">{f.none}</option>
+                    {refs.teams.map((tm) => (
+                      <option key={tm.id} value={tm.id}>
+                        {tm.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label={f.category}>
+                  <select name="categoryId" defaultValue={ticket.categoryId ?? ""} className={inputClass}>
+                    <option value="">{f.none}</option>
+                    {refs.categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.parentId ? `— ${c.name}` : c.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label={f.impact}>
+                    <select name="impact" defaultValue={String(ticket.impact)} className={inputClass}>
+                      {LEVELS.map((l) => (
+                        <option key={l} value={l}>
+                          {t.tickets.levels[l]}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label={f.urgency}>
+                    <select name="urgency" defaultValue={String(ticket.urgency)} className={inputClass}>
+                      {LEVELS.map((l) => (
+                        <option key={l} value={l}>
+                          {t.tickets.levels[l]}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+              </ActionForm>
+            </section>
+          ) : null}
+        </aside>
+      </div>
+    </main>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <>
+      <dt className="text-slate-500">{label}</dt>
+      <dd className="text-slate-900">{value}</dd>
+    </>
+  );
+}
+
+function Attachments({ files }: { files: { id: string; filename: string; size: number }[] }) {
+  return (
+    <ul className="mt-3 flex flex-wrap gap-2">
+      {files.map((a) => (
+        <li key={a.id}>
+          <a
+            href={`/app/attachments/${a.id}`}
+            className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-sm text-slate-700 hover:bg-slate-200"
+          >
+            📎 {a.filename} <span className="text-slate-500">({formatSize(a.size)})</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function eventValue(t: Messages, type: string, raw: string | null, label: string | null) {
+  if (type === "status_changed" && raw) return t.tickets.statuses[raw as TicketStatus] ?? raw;
+  if (type === "priority_changed" && raw) return t.tickets.priorities[Number(raw) as Priority] ?? raw;
+  if (type === "assignee_changed" && !raw) return t.tickets.fields.unassigned;
+  return label ?? t.tickets.fields.none;
+}
+
+function TimelineEntry({ item, t, locale, tz }: { item: TimelineItem; t: Messages; locale: string; tz: string }) {
+  const when = formatDate(item.at, locale, tz);
+  if (item.kind === "event") {
+    const text = format(t.tickets.events[item.type], {
+      from: eventValue(t, item.type, item.fromValue, item.fromLabel),
+      to: eventValue(t, item.type, item.toValue, item.toLabel),
+    });
+    return (
+      <li className="px-1 text-sm text-slate-500">
+        <span className="font-medium text-slate-700">{item.actorName ?? t.tickets.someone}</span> {text}
+        <span className="ml-2 text-xs">{when}</span>
+      </li>
+    );
+  }
+  return (
+    <li
+      className={`rounded-xl border p-4 ${
+        item.isInternal ? "border-amber-200 bg-amber-50" : "border-slate-200 bg-white"
+      }`}
+    >
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-semibold text-slate-800">{item.authorName ?? t.tickets.someone}</span>
+        <span className="text-xs text-slate-500">{when}</span>
+        {item.isInternal ? (
+          <span className="rounded bg-amber-200 px-1.5 py-0.5 text-xs font-medium text-amber-900">
+            {t.tickets.internalBadge}
+          </span>
+        ) : null}
+      </div>
+      {item.body ? <p className="whitespace-pre-wrap text-slate-800">{item.body}</p> : null}
+      {item.attachments.length ? <Attachments files={item.attachments} /> : null}
+    </li>
+  );
+}

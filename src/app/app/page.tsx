@@ -1,64 +1,63 @@
-import { count } from "drizzle-orm";
-import { logoutAction } from "@/app/actions";
-import { SiteHeader } from "@/components/site-header";
-import { withTenant } from "@/db/client";
-import { categories, teams } from "@/db/schema";
+import Link from "next/link";
+import { TicketTable } from "@/components/ticket-table";
 import { format } from "@/i18n/messages";
 import { getMessages } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
+import { isStaff } from "@/server/tickets/rules";
+import { listTickets, ticketStats } from "@/server/tickets/service";
 import { trialDaysLeft } from "@/server/tenants";
 
 export default async function DashboardPage() {
   const me = await requireUser();
-  const { t } = await getMessages();
+  const { locale, t } = await getMessages();
+  const actor = { userId: me.id, tenantId: me.tenant.id, role: me.role };
+  const staff = isStaff(me.role);
 
-  // Lecture via la RLS : seules les lignes de la structure de l'utilisateur sont visibles.
-  const stats = await withTenant(me.tenant.id, async (tx) => {
-    const [teamCount] = await tx.select({ n: count() }).from(teams);
-    const [categoryCount] = await tx.select({ n: count() }).from(categories);
-    return { teams: teamCount.n, categories: categoryCount.n };
-  });
-
+  const [stats, top] = await Promise.all([ticketStats(actor), listTickets(actor, { scope: "open" })]);
   const daysLeft = trialDaysLeft(me.tenant.trialEndsAt);
-  const isTrial = me.tenant.plan === "trial";
+
+  const cards = staff
+    ? [
+        { label: t.app.stats.open, value: stats.open, href: "/app/tickets?scope=open", alert: false },
+        { label: t.app.stats.unassigned, value: stats.unassigned, href: "/app/tickets?scope=unassigned", alert: false },
+        { label: t.app.stats.mine, value: stats.mine, href: "/app/tickets?scope=mine", alert: false },
+        { label: t.app.stats.critical, value: stats.critical, href: "/app/tickets?scope=open", alert: stats.critical > 0 },
+      ]
+    : [{ label: t.app.stats.myOpen, value: stats.open, href: "/app/tickets", alert: false }];
 
   return (
-    <>
-      <SiteHeader>
-        <form action={logoutAction}>
-          <button className="font-medium text-slate-700 hover:text-teal-800">{t.common.logout}</button>
-        </form>
-      </SiteHeader>
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-10">
-        <p className="text-sm text-slate-500">{me.tenant.name}</p>
-        <h1 className="mt-1 text-3xl font-bold">{format(t.app.welcome, { name: me.name })}</h1>
-
-        {isTrial ? (
-          <p className="mt-4 inline-block rounded-full bg-amber-50 px-3 py-1 text-sm font-medium text-amber-800">
+    <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-bold">{format(t.app.welcome, { name: me.name })}</h1>
+        {me.tenant.plan === "trial" ? (
+          <span className="rounded-full bg-amber-50 px-3 py-1 text-sm font-medium text-amber-800">
             {daysLeft > 0 ? format(t.app.trialLeft, { days: daysLeft }) : t.app.trialOver}
-          </p>
+          </span>
         ) : null}
+      </div>
 
-        <dl className="mt-8 grid gap-4 sm:grid-cols-4">
-          <Stat label={t.app.plan} value={t.app.plans[me.tenant.plan]} />
-          <Stat label={t.app.roleLabel} value={t.app.roles[me.role]} />
-          <Stat label={t.app.teams} value={stats.teams} />
-          <Stat label={t.app.categories} value={stats.categories} />
-        </dl>
+      <dl className="mt-6 grid gap-4 sm:grid-cols-4">
+        {cards.map((c) => (
+          <Link
+            key={c.label}
+            href={c.href}
+            className={`rounded-xl border bg-white p-4 hover:border-teal-600 ${c.alert ? "border-red-300" : "border-slate-200"}`}
+          >
+            <dt className="text-sm text-slate-500">{c.label}</dt>
+            <dd className={`mt-1 text-3xl font-semibold ${c.alert ? "text-red-700" : ""}`}>{c.value}</dd>
+          </Link>
+        ))}
+      </dl>
 
-        <p className="mt-10 rounded-xl border border-dashed border-slate-300 bg-white p-6 text-slate-600">
-          {t.app.nextUp}
-        </p>
-      </main>
-    </>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4">
-      <dt className="text-sm text-slate-500">{label}</dt>
-      <dd className="mt-1 text-2xl font-semibold">{value}</dd>
-    </div>
+      <section className="mt-10">
+        <div className="mb-3 flex items-baseline justify-between">
+          <h2 className="text-lg font-semibold">{t.app.recent}</h2>
+          <Link href="/app/tickets" className="text-sm font-medium text-teal-800 hover:underline">
+            {t.app.seeAll}
+          </Link>
+        </div>
+        <TicketTable rows={top.slice(0, 8)} t={t} locale={locale} timeZone={me.tenant.timezone} staff={staff} />
+      </section>
+    </main>
   );
 }

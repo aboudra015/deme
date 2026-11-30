@@ -2,7 +2,7 @@ import { APIError } from "better-auth/api";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, withTenant } from "@/db/client";
-import { categories, teamMembers, teams, tenants } from "@/db/schema";
+import { categories, teamMembers, teams, tenants, type Role } from "@/db/schema";
 import { getAuth } from "@/lib/auth";
 
 export const TRIAL_DAYS = 14;
@@ -107,6 +107,20 @@ export async function createTenantWithAdmin(raw: unknown): Promise<SignupResult>
   });
 
   return { ok: true, tenantId: tenant.id, userId };
+}
+
+/**
+ * Ajoute un membre (agent ou demandeur) à une structure existante.
+ * Sert aux données de démo aujourd'hui, et à l'invitation des utilisateurs plus tard.
+ */
+export async function addMember(
+  tenantId: string,
+  input: { name: string; email: string; password: string; role: Role },
+): Promise<string> {
+  const res = await getAuth().api.signUpEmail({
+    body: { ...input, email: input.email.trim().toLowerCase(), tenantId },
+  });
+  return res.user.id;
 }
 
 /** Nombre de jours d'essai restants (0 si l'essai est terminé ou absent). */
