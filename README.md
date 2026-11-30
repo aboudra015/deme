@@ -1,3 +1,41 @@
-# Demè
+# Demè — l'aide IT qui répond
 
-Service desk ITIL 4 pour les PME et structures d'Afrique de l'Ouest — l'aide IT qui répond.
+Service desk ITIL 4 en SaaS pour les PME, administrations, écoles et ONG d'Afrique de l'Ouest.
+En français d'abord, tarifé en FCFA, avec un essai gratuit de 14 jours.
+
+## Démarrer en local
+
+Prérequis : Node.js 22, pnpm 10, PostgreSQL 16 (ou Docker).
+
+```bash
+pnpm install
+cp .env.example .env        # puis renseigner BETTER_AUTH_SECRET
+pnpm db:migrate
+pnpm db:seed                # structure de démo : demo@deme.africa / demo-deme-2026
+pnpm dev
+```
+
+Avec Docker uniquement : `docker compose up --build`, puis http://localhost:3000.
+
+> Le rôle PostgreSQL utilisé par l'application ne doit être ni SUPERUSER ni BYPASSRLS :
+> l'isolation entre clients repose sur la Row-Level Security. Voir `docker/init.sql`.
+
+## Tests
+
+```bash
+createdb -O deme deme_test  # une fois
+pnpm test
+```
+
+## Déployer sur Render
+
+1. Dans Render : **New → Blueprint**, choisir ce dépôt (`render.yaml` crée le service web et la base).
+2. Renseigner `BETTER_AUTH_URL` avec l'URL publique du service.
+3. Les migrations s'appliquent automatiquement à chaque démarrage.
+
+## Avancement
+
+- [x] Sprint 0 — socle : multi-tenant avec RLS, inscription d'une structure avec essai de 14 jours, connexion, i18n fr/en, CI, déploiement
+- [ ] Sprint 1 — tickets ITIL (incidents, demandes, priorités, affectation, historique)
+
+Voir `CLAUDE.md` pour les règles du projet.

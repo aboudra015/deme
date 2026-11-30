@@ -1,0 +1,46 @@
+# Demè — règles du projet
+
+Demè est un service desk ITIL 4 en SaaS multi-organisation pour les PME et structures d'Afrique de l'Ouest :
+interface en français d'abord, tarifs en FCFA, paiement mobile money (via Nafa Billing), essai de 14 jours.
+
+@AGENTS.md
+
+## Pile
+
+- Next.js 16 (App Router, Server Actions), React 19, Tailwind CSS 4, TypeScript strict.
+- PostgreSQL 16 + Drizzle ORM (`src/db/schema.ts`), migrations SQL dans `drizzle/`.
+- Better Auth (email + mot de passe) : `src/lib/auth.ts`, session côté serveur : `src/lib/session.ts`.
+- Tests : Vitest (`tests/`) sur une vraie base PostgreSQL. CI : GitHub Actions. Hébergement : Render (`render.yaml`), Docker pour l'offre Souverain.
+
+## Règles non négociables
+
+1. **Isolation des clients.** Toute table métier porte `tenant_id`, la RLS y est activée ET forcée par une
+   migration, et la table est listée dans `TENANT_TABLES`. On n'y accède QUE dans `withTenant(tenantId, tx => …)`.
+   Jamais de requête sur une table par tenant hors de ce contexte. `tests/rls.test.ts` doit rester vert.
+2. **Rôle PostgreSQL ordinaire.** L'application ne se connecte jamais avec un rôle SUPERUSER ou BYPASSRLS
+   (le script de migration refuse de démarrer sinon).
+3. **Autorisation côté serveur.** Chaque page, action serveur et route protégée appelle `requireUser()`
+   et dérive le tenant de la session — jamais d'un paramètre envoyé par le client.
+4. **Inscription.** Un compte est toujours créé avec sa structure par `createTenantWithAdmin()` ;
+   la route publique `/api/auth/sign-up/email` reste désactivée.
+5. **Textes.** Aucun texte d'interface en dur : tout passe par `src/i18n/messages.ts` (fr de référence, en obligatoire).
+6. **Légèreté.** Pages rapides sur 3G : pas de police web, pas de bibliothèque lourde sans justification.
+7. **Tests.** Chaque fonctionnalité livre ses tests Vitest ; une modification du schéma livre sa migration
+   (`pnpm db:generate`, ou `drizzle-kit generate --custom` pour du SQL manuel comme la RLS).
+
+## Commandes
+
+```bash
+pnpm dev            # serveur de développement (http://localhost:3000)
+pnpm db:migrate     # applique les migrations sur DATABASE_URL
+pnpm db:seed        # crée la structure de démo (demo@deme.africa / demo-deme-2026)
+pnpm test           # tests (base DATABASE_URL suffixée _test, ou TEST_DATABASE_URL)
+pnpm lint && pnpm typecheck && pnpm build
+```
+
+## Conventions
+
+- Code et noms techniques en anglais ; commentaires, messages d'erreur et documentation en français.
+- Logique métier dans `src/server/` (testable sans Next), pages et actions dans `src/app/`.
+- Une fonctionnalité par branche, commits courts et explicites, pull request relue avant fusion.
+- Décisions d'architecture notées dans `docs/decisions/`.
