@@ -8,7 +8,8 @@ function createAuth() {
   return betterAuth({
     appName: "Demè",
     secret: process.env.BETTER_AUTH_SECRET,
-    baseURL: process.env.BETTER_AUTH_URL,
+    // Sur Render, l'adresse publique est fournie automatiquement (RENDER_EXTERNAL_URL).
+    baseURL: process.env.BETTER_AUTH_URL || process.env.RENDER_EXTERNAL_URL,
     database: drizzleAdapter(getDb(), {
       provider: "pg",
       schema: {

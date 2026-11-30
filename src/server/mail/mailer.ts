@@ -65,7 +65,7 @@ export async function sendMail(mail: Mail): Promise<boolean> {
 
 /** URL publique de l'application (liens dans les emails). */
 export function appUrl(path = ""): string {
-  const base = (process.env.APP_URL ?? process.env.BETTER_AUTH_URL ?? "http://localhost:3000").replace(/\/$/, "");
+  const base = (process.env.APP_URL || process.env.BETTER_AUTH_URL || process.env.RENDER_EXTERNAL_URL || "http://localhost:3000").replace(/\/$/, "");
   return `${base}${path}`;
 }
 

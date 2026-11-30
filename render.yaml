@@ -7,8 +7,9 @@ services:
     plan: starter
     region: frankfurt
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
-    # Les migrations s'appliquent à chaque démarrage (idempotentes).
-    startCommand: pnpm db:migrate && pnpm start
+    # Les migrations s'appliquent à chaque démarrage (idempotentes). DEME_DEMO=true charge aussi la structure
+    # de démonstration (idempotent : rien n'est recréé si elle existe déjà) ; à désactiver pour la production.
+    startCommand: pnpm db:migrate && if [ "$DEME_DEMO" = "true" ]; then pnpm db:seed; fi && pnpm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
@@ -19,8 +20,16 @@ services:
           property: connectionString
       - key: BETTER_AUTH_SECRET
         generateValue: true
+      # Adresse publique : par défaut celle que Render attribue (RENDER_EXTERNAL_URL) ;
+      # à renseigner seulement avec un domaine personnalisé (ex. https://app.deme.africa).
       - key: BETTER_AUTH_URL
-        sync: false # URL publique, ex. https://deme.onrender.com
+        sync: false
+      # Site de démonstration : comptes demo@, agent@ et employe@deme.africa, mot de passe DEMO_PASSWORD
+      # (généré par Render, à lire dans Environment). Mettre DEME_DEMO à false pour la production.
+      - key: DEME_DEMO
+        value: "true"
+      - key: DEMO_PASSWORD
+        generateValue: true
       # Emails (voir docs/decisions/0003) : variables du groupe deme-shared
       - fromGroup: deme-shared
       - key: INBOUND_EMAIL_SECRET
