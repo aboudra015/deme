@@ -15,6 +15,7 @@ import {
   user,
   type Level,
   type Role,
+  type TicketChannel,
   type TicketEventType,
   type TicketStatus,
   type TicketType,
@@ -27,6 +28,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   OPEN_STATUSES,
 } from "./rules";
+import { notifyAssigned, notifyComment, notifyResolved, notifyTicketCreated } from "../notifications";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -63,6 +65,8 @@ export type CreateTicketInput = {
   /** Réservé aux agents : ticket créé pour le compte d'un demandeur (téléphone, visite). */
   requesterId?: string | null;
   attachments?: FileInput[];
+  /** Fixé par le code serveur (ex. « email » pour la réception d'emails) ; jamais lu depuis un formulaire. */
+  channel?: TicketChannel;
 };
 
 export type UpdateTicketInput = {
@@ -213,7 +217,7 @@ export async function createTicket(actor: Actor, input: CreateTicketInput) {
   const assigneeId = staff ? (input.assigneeId ?? null) : null;
   if (assigneeId) await assertStaffMember(actor.tenantId, assigneeId);
 
-  return withTenant(actor.tenantId, async (tx) => {
+  const created = await withTenant(actor.tenantId, async (tx) => {
     const teamId = staff ? (input.teamId ?? null) : null;
     if (teamId) await assertTeam(tx, teamId);
     const categoryId = input.categoryId ?? null;
@@ -232,7 +236,7 @@ export async function createTicket(actor: Actor, input: CreateTicketInput) {
         impact,
         urgency,
         priority: computePriority(impact, urgency),
-        channel: staff ? "agent" : "portal",
+        channel: input.channel ?? (staff ? "agent" : "portal"),
         requesterId,
         assigneeId,
         teamId,
@@ -244,6 +248,8 @@ export async function createTicket(actor: Actor, input: CreateTicketInput) {
     await storeAttachments(tx, actor, ticket.id, files, null, false);
     return ticket;
   });
+  await notifyTicketCreated(created);
+  return created;
 }
 
 export async function listTickets(
@@ -447,7 +453,7 @@ export async function updateTicket(actor: Actor, ticketId: string, patch: Update
   if (patch.urgency !== undefined) assertLevel(patch.urgency);
   if (patch.assigneeId) await assertStaffMember(actor.tenantId, patch.assigneeId);
 
-  return withTenant(actor.tenantId, async (tx) => {
+  const { before, after } = await withTenant(actor.tenantId, async (tx) => {
     const t = await loadVisibleTicket(tx, actor, eq(tickets.id, ticketId));
     if (t.status === "closed" || t.status === "cancelled") {
       // Un ticket clos ou annulé est figé (traçabilité).
@@ -503,15 +509,19 @@ export async function updateTicket(actor: Actor, ticketId: string, patch: Update
       if (t.status === "resolved" && status === "in_progress") changes.resolvedAt = null;
     }
 
-    if (Object.keys(changes).length === 0) return t;
+    if (Object.keys(changes).length === 0) return { before: t, after: t };
     const [updated] = await tx.update(tickets).set(changes).where(eq(tickets.id, t.id)).returning();
-    return updated;
+    return { before: t, after: updated };
   });
+
+  if (after.assigneeId && after.assigneeId !== before.assigneeId) await notifyAssigned(after, actor.userId);
+  if (after.status === "resolved" && before.status !== "resolved") await notifyResolved(after);
+  return after;
 }
 
 /**
  * Commentaire public (visible du demandeur) ou note interne (agents uniquement).
- * Quand le demandeur répond à un ticket « en attente », il repasse « en cours ».
+ * Quand le demandeur répond à un ticket « en attente » ou « résolu », il repasse « en cours ».
  */
 export async function addComment(
   actor: Actor,
@@ -527,7 +537,7 @@ export async function addComment(
   files.forEach(checkFile);
   const isInternal = staff ? Boolean(input.isInternal) : false;
 
-  return withTenant(actor.tenantId, async (tx) => {
+  const { ticket, comment } = await withTenant(actor.tenantId, async (tx) => {
     const t = await loadVisibleTicket(tx, actor, eq(tickets.id, ticketId));
     if (t.status === "closed" || t.status === "cancelled") throw new TicketError("invalid_transition");
 
@@ -539,13 +549,18 @@ export async function addComment(
     await storeAttachments(tx, actor, t.id, files, comment.id, isInternal);
 
     const changes: Partial<typeof tickets.$inferInsert> = { updatedAt: new Date() };
-    if (!staff && t.status === "pending") {
+    // Le demandeur répond : un ticket « en attente » repart, un ticket « résolu » est rouvert.
+    if (!staff && (t.status === "pending" || t.status === "resolved")) {
       changes.status = "in_progress";
+      if (t.status === "resolved") changes.resolvedAt = null;
       await logEvent(tx, actor, t.id, "status_changed", t.status, "in_progress");
     }
-    await tx.update(tickets).set(changes).where(eq(tickets.id, t.id));
-    return comment;
+    const [ticket] = await tx.update(tickets).set(changes).where(eq(tickets.id, t.id)).returning();
+    return { ticket, comment };
   });
+
+  await notifyComment(ticket, actor.userId, comment.body, comment.isInternal);
+  return comment;
 }
 
 /** Téléchargement d'une pièce jointe, avec les mêmes règles de visibilité que le ticket. */

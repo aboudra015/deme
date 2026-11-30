@@ -3,13 +3,15 @@ import { logoutAction } from "@/app/actions";
 import { SiteHeader } from "@/components/site-header";
 import { getMessages } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
+import { isStaff } from "@/server/tickets/rules";
 
 export default async function AppLayout({ children }: LayoutProps<"/app">) {
   const me = await requireUser();
   const { t } = await getMessages();
   const links = [
     { href: "/app", label: t.nav.dashboard },
-    { href: "/app/tickets", label: t.nav.tickets },
+    { href: "/app/tickets", label: isStaff(me.role) ? t.nav.tickets : t.nav.myRequests },
+    ...(me.role === "admin" ? [{ href: "/app/settings", label: t.nav.settings }] : []),
   ];
 
   return (

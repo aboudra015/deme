@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeDb, getDb, withTenant } from "@/db/client";
-import { categories, teams, tenants, TENANT_TABLES } from "@/db/schema";
+import { categories, GLOBAL_TABLES_WITH_TENANT, teams, tenants, TENANT_TABLES } from "@/db/schema";
 
 /**
  * Garde-fou principal du multi-tenant : un client ne doit JAMAIS voir ni modifier
@@ -55,9 +55,12 @@ describe("isolation des tenants (Row-Level Security)", () => {
   it("toute table portant tenant_id est déclarée dans TENANT_TABLES", async () => {
     const rows = await getDb().execute<{ table_name: string }>(
       sql`select table_name from information_schema.columns
-          where table_schema = 'public' and column_name = 'tenant_id' and table_name <> 'user'`,
+          where table_schema = 'public' and column_name = 'tenant_id'`,
     );
-    expect(rows.map((r) => r.table_name).sort()).toEqual([...TENANT_TABLES].sort());
+    const globals = GLOBAL_TABLES_WITH_TENANT as readonly string[];
+    expect(rows.map((r) => r.table_name).filter((n) => !globals.includes(n)).sort()).toEqual(
+      [...TENANT_TABLES].sort(),
+    );
   });
 
   it("chaque tenant ne voit que ses propres lignes", async () => {

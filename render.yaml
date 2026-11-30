@@ -21,6 +21,17 @@ services:
         generateValue: true
       - key: BETTER_AUTH_URL
         sync: false # URL publique, ex. https://deme.onrender.com
+      # Emails (voir docs/decisions/0003) — laisser MAIL_DRIVER=log tant que Postmark n'est pas configuré
+      - key: MAIL_DRIVER
+        value: log
+      - key: POSTMARK_SERVER_TOKEN
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: INBOUND_EMAIL_ADDRESS
+        sync: false
+      - key: INBOUND_EMAIL_SECRET
+        generateValue: true
 
 databases:
   - name: deme-db
