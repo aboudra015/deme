@@ -5,8 +5,21 @@ import type { Plan } from "@/db/schema";
  * Gratuit : 2 agents, sans SLA ni rapports. Essai : tout inclus pendant 14 jours.
  * Au-delà des agents inclus (Essentiel, Pro) : 15 000 FCFA par paquet de 5 agents, facturé par Nafa Billing.
  */
-/** sla, reports, catalog, assets (parc), whatsapp : Essentiel et plus ; itil (changements, problèmes) : Pro et plus. */
-export type Features = { sla: boolean; reports: boolean; catalog: boolean; assets: boolean; whatsapp: boolean; itil: boolean };
+/**
+ * sla, reports, catalog, assets (parc), whatsapp, csat (satisfaction), statusPage : Essentiel et plus ;
+ * itil (changements, problèmes), api (API REST) : Pro et plus.
+ */
+export type Features = {
+  sla: boolean;
+  reports: boolean;
+  catalog: boolean;
+  assets: boolean;
+  whatsapp: boolean;
+  csat: boolean;
+  statusPage: boolean;
+  itil: boolean;
+  api: boolean;
+};
 
 export type PlanInfo = {
   plan: Plan;
@@ -22,14 +35,14 @@ export type PlanInfo = {
 export const EXTRA_PACK = { size: 5, price: 15_000 } as const;
 
 export const PLAN_CATALOG: Record<Plan, PlanInfo> = {
-  trial: { plan: "trial", monthlyPrice: 0, includedAgents: null, hardAgentLimit: null, features: { sla: true, reports: true, catalog: true, assets: true, whatsapp: true, itil: true } },
-  free: { plan: "free", monthlyPrice: 0, includedAgents: 2, hardAgentLimit: 2, features: { sla: false, reports: false, catalog: false, assets: false, whatsapp: false, itil: false } },
+  trial: { plan: "trial", monthlyPrice: 0, includedAgents: null, hardAgentLimit: null, features: { sla: true, reports: true, catalog: true, assets: true, whatsapp: true, csat: true, statusPage: true, itil: true, api: true } },
+  free: { plan: "free", monthlyPrice: 0, includedAgents: 2, hardAgentLimit: 2, features: { sla: false, reports: false, catalog: false, assets: false, whatsapp: false, csat: false, statusPage: false, itil: false, api: false } },
   essentiel: {
     plan: "essentiel",
     monthlyPrice: 25_000,
     includedAgents: 5,
     hardAgentLimit: null,
-    features: { sla: true, reports: true, catalog: true, assets: true, whatsapp: true, itil: false },
+    features: { sla: true, reports: true, catalog: true, assets: true, whatsapp: true, csat: true, statusPage: true, itil: false, api: false },
     nafaCode: "deme_essentiel",
   },
   pro: {
@@ -37,10 +50,10 @@ export const PLAN_CATALOG: Record<Plan, PlanInfo> = {
     monthlyPrice: 60_000,
     includedAgents: 15,
     hardAgentLimit: null,
-    features: { sla: true, reports: true, catalog: true, assets: true, whatsapp: true, itil: true },
+    features: { sla: true, reports: true, catalog: true, assets: true, whatsapp: true, csat: true, statusPage: true, itil: true, api: true },
     nafaCode: "deme_pro",
   },
-  souverain: { plan: "souverain", monthlyPrice: null, includedAgents: null, hardAgentLimit: null, features: { sla: true, reports: true, catalog: true, assets: true, whatsapp: true, itil: true } },
+  souverain: { plan: "souverain", monthlyPrice: null, includedAgents: null, hardAgentLimit: null, features: { sla: true, reports: true, catalog: true, assets: true, whatsapp: true, csat: true, statusPage: true, itil: true, api: true } },
 };
 
 export const PAYABLE_PLANS = ["essentiel", "pro"] as const;

@@ -120,6 +120,20 @@
       "when": 1796038881213,
       "tag": "0016_whatsapp_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796040477212,
+      "tag": "0017_csat_status_api",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796040478322,
+      "tag": "0018_csat_status_api_rls",
+      "breakpoints": true
     }
   ]
 }

@@ -51,7 +51,7 @@ const T: Record<Locale, Record<string, Template>> = {
     },
     resolved: {
       subject: "[#{number}] Demande résolue : {title}",
-      text: "Bonjour {name},\n\nVotre demande #{number} « {title} » est indiquée comme résolue.\nSi le problème persiste, répondez à cet email : le ticket sera rouvert.\n\nSuivre la demande : {url}",
+      text: "Bonjour {name},\n\nVotre demande #{number} « {title} » est indiquée comme résolue.\nSi le problème persiste, répondez à cet email : le ticket sera rouvert.\n\nSuivre la demande : {url}{survey}",
     },
   },
   en: {
@@ -97,7 +97,7 @@ const T: Record<Locale, Record<string, Template>> = {
     },
     resolved: {
       subject: "[#{number}] Request resolved: {title}",
-      text: "Hello {name},\n\nYour request #{number} \"{title}\" has been marked as resolved.\nIf the problem persists, reply to this email and the ticket will be reopened.\n\nFollow the request: {url}",
+      text: "Hello {name},\n\nYour request #{number} \"{title}\" has been marked as resolved.\nIf the problem persists, reply to this email and the ticket will be reopened.\n\nFollow the request: {url}{survey}",
     },
   },
 };

@@ -1,3 +1,4 @@
+import { IncidentBanner } from "@/components/incident-banner";
 import Link from "next/link";
 import { TicketTable } from "@/components/ticket-table";
 import { format } from "@/i18n/messages";
@@ -33,6 +34,7 @@ export default async function DashboardPage() {
 
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">
+      <IncidentBanner actor={{ userId: me.id, tenantId: me.tenant.id, role: me.role }} plan={me.tenant.plan} t={t} />
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">{format(t.app.welcome, { name: me.name })}</h1>
         {me.tenant.plan === "trial" ? (

@@ -18,6 +18,9 @@ import { addCommentAction, updateTicketAction } from "../actions";
 import { decideApprovalAction, linkProblemAction, saveItilDetailsAction } from "../itil-actions";
 import { features } from "@/server/billing/plans";
 import Link from "next/link";
+import { SurveyForm } from "@/components/survey-form";
+import { answerOnTicketAction } from "@/app/survey/actions";
+import { surveyForTicket } from "@/server/satisfaction";
 import { linkAssetAction, unlinkAssetAction } from "../../assets/actions";
 import { assetLabel, assetOptions, myAssets, ticketAssetsFor } from "@/server/assets";
 
@@ -56,6 +59,8 @@ export default async function TicketPage(props: PageProps<"/app/tickets/[number]
     : [null, []];
   const linkable = ticketAssetsData ? assetChoices.filter((o) => !ticketAssetsData.linked.some((l) => l.id === o.id)) : [];
   const as = t.assets;
+  // Enquête de satisfaction : le demandeur la voit sur son ticket résolu (en plus du lien reçu par email).
+  const survey = ticket.requesterId === me.id ? await surveyForTicket(actor, ticket.id) : null;
 
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">
@@ -193,6 +198,14 @@ export default async function TicketPage(props: PageProps<"/app/tickets/[number]
                   </select>
                 </ActionForm>
               ) : null}
+            </section>
+          ) : null}
+
+          {survey?.open ? (
+            <section className="mt-6 rounded-xl border border-teal-200 bg-white p-5" data-testid="ticket-survey">
+              <h2 className="mb-3 font-semibold">{t.survey.onTicket}</h2>
+              {survey.rating ? <p className="mb-3 text-sm text-slate-600">{format(t.survey.yourRating, { rating: survey.rating })}</p> : null}
+              <SurveyForm action={answerOnTicketAction} hidden={{ ticketId: ticket.id }} initial={survey} t={t.survey} />
             </section>
           ) : null}
 

@@ -1,10 +1,11 @@
 import "dotenv/config";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { closeDb, getDb, withTenant } from "../src/db/client";
-import { assets, categories, kbArticles, serviceItems, teams, tickets, tenants, user } from "../src/db/schema";
+import { assets, categories, kbArticles, satisfactionSurveys, serviceItems, statusServices, teams, tickets, tenants, user } from "../src/db/schema";
 import { saveServiceItem } from "../src/server/catalog";
 import { addRelation, linkAsset, saveAsset } from "../src/server/assets";
 import { processInboundWhatsApp } from "../src/server/whatsapp/service";
+import { addIncidentUpdate, createIncident, saveService } from "../src/server/status-page";
 import { createArticle } from "../src/server/kb";
 import { addComment, createTicket, linkToProblem, updateTicket, type Actor } from "../src/server/tickets/service";
 import { addMember, createTenantWithAdmin } from "../src/server/tenants";
@@ -404,6 +405,64 @@ async function main() {
       text: "Bonjour, le scanner de la comptabilité ne s'allume plus depuis ce matin.",
     });
     console.log("Ticket WhatsApp de démo créé (demandeuse : +223 70 00 00 03).");
+  }
+
+  // Page d'état des services et satisfaction (sprint 9)
+  const hasServices = await withTenant(tenantId, (tx) => tx.select({ id: statusServices.id }).from(statusServices).limit(1));
+  if (hasServices.length === 0) {
+    const mail = await saveService(agentActor, null, { name: "Messagerie", description: "Emails et calendriers", position: 1 });
+    const net = await saveService(agentActor, null, { name: "Internet", description: "Accès Internet du siège", position: 2 });
+    await saveService(agentActor, null, { name: "Logiciel comptable", position: 3 });
+    await saveService(agentActor, null, { name: "Impression", position: 4 });
+    const old = await createIncident(agentActor, {
+      title: "Coupure de la fibre",
+      effect: "major_outage",
+      serviceIds: [net.id, mail.id],
+      message: "La fibre de l'opérateur est coupée depuis 9 h 10. Nous l'avons contacté.",
+    });
+    await addIncidentUpdate(agentActor, old.id, { state: "identified", message: "Travaux de voirie : câble sectionné. Réparation en cours." });
+    await addIncidentUpdate(agentActor, old.id, { state: "resolved", message: "Connexion rétablie à 13 h 40." });
+    await createIncident(agentActor, {
+      title: "Lenteurs à l'envoi des emails",
+      effect: "degraded",
+      serviceIds: [mail.id],
+      message: "Les emails partent avec quelques minutes de retard. Les messages ne sont pas perdus.",
+    });
+    await db.update(tenants).set({ statusPagePublic: true }).where(eq(tenants.id, tenantId));
+
+    // Enquêtes de satisfaction sur l'historique (notes plutôt bonnes, quelques déceptions).
+    const done = await withTenant(tenantId, (tx) =>
+      tx
+        .select({ id: tickets.id, assigneeId: tickets.assigneeId, resolvedAt: tickets.resolvedAt })
+        .from(tickets)
+        .where(and(isNotNull(tickets.resolvedAt), isNull(tickets.problemId))),
+    );
+    const ratings = [5, 4, 5, 3, 5, 4, 2, 5, 4, 5, 5, 4, 1, 5, 4];
+    const comments: Record<number, string> = {
+      0: "Très rapide, merci Ibrahim !",
+      3: "Résolu, mais il a fallu relancer deux fois.",
+      6: "Le problème est revenu le lendemain.",
+      12: "Trois jours sans imprimante, c'est trop long.",
+    };
+    await withTenant(tenantId, async (tx) => {
+      for (const [i, t] of done.entries()) {
+        const answered = i % 5 !== 4; // environ 80 % de réponses
+        const rating = ratings[i % ratings.length];
+        await tx.insert(satisfactionSurveys).values({
+          tenantId,
+          ticketId: t.id,
+          requesterId: employeeId,
+          assigneeId: t.assigneeId,
+          tokenHash: `seed-${t.id}`,
+          sentAt: t.resolvedAt!,
+          rating: answered ? rating : null,
+          comment: answered ? (comments[i % ratings.length] ?? null) : null,
+          answeredVia: answered ? (i % 3 === 0 ? "whatsapp" : "web") : null,
+          answeredAt: answered ? new Date(t.resolvedAt!.getTime() + 2 * 3600_000) : null,
+        }).onConflictDoNothing();
+      }
+    });
+    console.log("Page d'état et enquêtes de satisfaction de démo créées (page publique : /status/<slug>).");
   }
 
   const [tenant] = await db.select().from(tenants).where(eq(tenants.id, tenantId));
