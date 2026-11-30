@@ -1,4 +1,10 @@
 node_modules
 .next
+dist
 .env*
+!.env.example
 .git
+tests
+docs
+deploy
+*.md

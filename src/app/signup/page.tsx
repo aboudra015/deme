@@ -3,15 +3,32 @@ import { signupAction } from "@/app/actions";
 import { AuthForm } from "@/components/auth-form";
 import { SiteHeader } from "@/components/site-header";
 import { getMessages } from "@/i18n/server";
+import { isSovereign, signupOpen } from "@/server/edition";
 
 export default async function SignupPage() {
   const { t } = await getMessages();
+  const sovereign = isSovereign();
+  // Installation souveraine déjà configurée : on n'entre que sur invitation.
+  if (!(await signupOpen())) {
+    return (
+      <>
+        <SiteHeader />
+        <main className="mx-auto w-full max-w-md flex-1 px-4 py-12" data-testid="signup-closed">
+          <h1 className="text-2xl font-bold">{t.auth.closedTitle}</h1>
+          <p className="mt-2 text-slate-600">{t.auth.closedLead}</p>
+          <Link href="/login" className="mt-6 inline-block rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white hover:bg-teal-800">
+            {t.common.login}
+          </Link>
+        </main>
+      </>
+    );
+  }
   return (
     <>
       <SiteHeader />
       <main className="mx-auto w-full max-w-md flex-1 px-4 py-12">
-        <h1 className="text-2xl font-bold">{t.auth.signupTitle}</h1>
-        <p className="mt-2 text-slate-600">{t.auth.signupLead}</p>
+        <h1 className="text-2xl font-bold">{sovereign ? t.auth.setupTitle : t.auth.signupTitle}</h1>
+        <p className="mt-2 text-slate-600">{sovereign ? t.auth.setupLead : t.auth.signupLead}</p>
         <div className="mt-8 rounded-xl border border-slate-200 bg-white p-6">
           <AuthForm
             action={signupAction}

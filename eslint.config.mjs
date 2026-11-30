@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Scripts regroupés pour l'image Docker (fichiers générés).
+    "dist/**",
   ]),
 ]);
 

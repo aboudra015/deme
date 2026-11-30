@@ -11,7 +11,7 @@ import { createTenantWithAdmin } from "@/server/tenants";
 
 export type FormState =
   | {
-      error?: "invalid" | "email_taken" | "credentials" | "unknown";
+      error?: "invalid" | "email_taken" | "credentials" | "closed" | "unknown";
       /** Valeurs saisies (hors mot de passe), réaffichées après une erreur. */
       values?: Record<string, string>;
     }

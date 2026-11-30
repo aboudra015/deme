@@ -1,0 +1,3 @@
+# Secrets et sauvegardes de l'installation : jamais dans le dépôt.
+.env
+backups/

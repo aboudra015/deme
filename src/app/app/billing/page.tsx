@@ -1,3 +1,4 @@
+import { isSovereign } from "@/server/edition";
 import { redirect } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
 import { formatDate } from "@/components/ui";
@@ -13,7 +14,8 @@ const SHOWN: Plan[] = ["free", "essentiel", "pro", "souverain"];
 
 export default async function BillingPage() {
   const me = await requireUser();
-  if (me.role !== "admin") redirect("/app");
+  // Souverain : pas d'abonnement (offre acquise) ; la page n'a pas lieu d'être.
+  if (me.role !== "admin" || isSovereign()) redirect("/app");
   const { locale, t } = await getMessages();
   const b = t.billing;
   const { tenant, staff, invoices, onlinePayment } = await getBillingOverview({

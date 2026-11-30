@@ -1,3 +1,4 @@
+import { isSovereign } from "@/server/edition";
 import Link from "next/link";
 import { loginAction } from "@/app/actions";
 import { AuthForm } from "@/components/auth-form";
@@ -22,12 +23,15 @@ export default async function LoginPage() {
             ]}
           />
         </div>
-        <p className="mt-6 text-sm text-slate-600">
-          {t.auth.noAccount}{" "}
-          <Link href="/signup" className="font-semibold text-teal-800 hover:underline">
-            {t.common.startTrial}
-          </Link>
-        </p>
+        {/* Installation souveraine : on entre sur invitation, pas d'essai à proposer. */}
+        {isSovereign() ? null : (
+          <p className="mt-6 text-sm text-slate-600">
+            {t.auth.noAccount}{" "}
+            <Link href="/signup" className="font-semibold text-teal-800 hover:underline">
+              {t.common.startTrial}
+            </Link>
+          </p>
+        )}
       </main>
     </>
   );

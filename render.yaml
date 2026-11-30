@@ -9,7 +9,7 @@ services:
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
     # Les migrations s'appliquent à chaque démarrage (idempotentes).
     startCommand: pnpm db:migrate && pnpm start
-    healthCheckPath: /
+    healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
         value: "22"

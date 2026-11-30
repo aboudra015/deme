@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Image Docker (offre Souverain) : serveur autonome avec le strict nécessaire de node_modules.
+  output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
   experimental: {
     // Pièces jointes : 3 fichiers de 5 Mo maximum par envoi, plus la marge du multipart.
     serverActions: { bodySizeLimit: "16mb" },

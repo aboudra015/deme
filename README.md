@@ -63,6 +63,7 @@ dans Nafa l'URL de webhook `https://<domaine>/api/webhooks/nafa`. Détails : `do
 - [x] Sprint 8 — canal WhatsApp (tickets, réponses, photos et notes vocales, notifications), application installable (PWA), mode hors ligne et envois sans doublon
 - [x] Sprint 9 — enquêtes de satisfaction (lien sans connexion ou note par WhatsApp, CSAT dans les rapports), page d'état des services (interne et publique), API REST v1 avec clés et description OpenAPI
 - [x] Sprint 10 — règles de routage (équipe, agent le moins chargé, priorité), réponses types avec variables, webhooks sortants signés avec relances et protection SSRF
-- [ ] Sprint 11 — offre Souverain : image Docker autonome, sauvegardes et guide d'installation sur serveur local
+- [x] Sprint 11 — offre Souverain : édition une structure sans facturation, image Docker (serveur autonome, utilisateur sans privilèges), installation en une commande avec HTTPS, tâche planifiée, sauvegardes quotidiennes et restauration, mises à jour, guide `docs/installation-souverain.md`, installation testée de bout en bout en CI
+- [ ] Sprint 12 — mot de passe oublié, double authentification (2FA) et journal d'audit administrateur
 
 Voir `CLAUDE.md` pour les règles du projet.
