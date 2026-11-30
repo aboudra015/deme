@@ -103,6 +103,7 @@ export async function createTicketAction(_prev: TicketFormState, fd: FormData): 
       assigneeId: optionalId(fd, "assigneeId"),
       requesterId: optionalId(fd, "requesterId"),
       attachments: await readFiles(fd),
+      submissionKey: str(fd, "submissionKey") || undefined,
     });
     number = ticket.number;
     const assetId = str(fd, "assetId");

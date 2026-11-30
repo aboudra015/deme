@@ -27,6 +27,11 @@ services:
         generateValue: true
       - key: NAFA_WEBHOOK_SECRET
         sync: false
+      # WhatsApp (webhook Meta) — voir docs/decisions/0008
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        generateValue: true
 
   # Tâche planifiée toutes les 5 minutes : SLA, fins d'essai, usage envoyé à Nafa Billing.
   - type: cron
@@ -64,6 +69,17 @@ envVarGroups:
       - key: NAFA_API_URL
         sync: false
       - key: NAFA_API_KEY
+        sync: false
+      # WhatsApp, API Cloud de Meta — voir docs/decisions/0008
+      - key: WHATSAPP_DRIVER
+        value: log
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_DISPLAY_NUMBER
+        sync: false
+      - key: WHATSAPP_TEMPLATE
         sync: false
 
 databases:

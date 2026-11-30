@@ -11,3 +11,10 @@ process.env.MAIL_DRIVER = "memory";
 delete process.env.NAFA_API_URL;
 delete process.env.NAFA_API_KEY;
 delete process.env.NAFA_WEBHOOK_SECRET;
+// WhatsApp : messages gardés en mémoire, numéro Demè fictif, modèle de notification déclaré.
+process.env.WHATSAPP_DRIVER = "memory";
+process.env.WHATSAPP_DISPLAY_NUMBER = "22320000000";
+process.env.WHATSAPP_PHONE_NUMBER_ID = "100200300";
+process.env.WHATSAPP_APP_SECRET = "secret-de-test-whatsapp";
+process.env.WHATSAPP_TEMPLATE = "deme_ticket_update";
+delete process.env.WHATSAPP_TOKEN;

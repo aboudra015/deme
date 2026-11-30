@@ -66,7 +66,14 @@ pnpm lint && pnpm typecheck && pnpm build
   import GLPI dans `src/server/glpi-import.ts` (CSV fr/en, simulation, réimport sans doublon via `external_id`).
   Gestion réservée aux agents ; un demandeur ne rattache que ses propres équipements. Offres Essentiel et plus
   (`features(plan).assets`). Voir `docs/decisions/0007`.
-- Offres et facturation : `src/server/billing/` ; fonctions par offre via `features(plan)` (SLA, rapports, catalogue, parc, ITIL),
+- WhatsApp : `src/server/whatsapp/` ; un numéro Demè partagé, expéditeur reconnu par `user.phone` (vérifié : la personne
+  envoie depuis son WhatsApp le code affiché dans « Mon profil »). Webhook `/api/webhooks/whatsapp` signé (WHATSAPP_APP_SECRET),
+  dédoublonné par `whatsapp_messages`. Notifications relayées par `notifyWhatsApp()` depuis `notifications.ts` : message libre
+  dans les 24 h, sinon modèle WHATSAPP_TEMPLATE. Pilote `memory` en test. Offres Essentiel et plus (`features(plan).whatsapp`).
+- Réseau instable : `experimental.useOffline` (actions renvoyées au retour du réseau) et clé d'envoi `submissionKey`
+  pour toute création qu'un renvoi ne doit pas dupliquer. Service worker `public/sw.js` : page `/offline` et fichiers
+  statiques seulement, jamais les données. Voir `docs/decisions/0008`.
+- Offres et facturation : `src/server/billing/` ; fonctions par offre via `features(plan)` (SLA, rapports, catalogue, parc, WhatsApp, ITIL),
   limite d'agents via `canAddStaff()`. Une offre payante n'est activée qu'au webhook `invoice.paid` de Nafa Billing.
 - Une fonctionnalité par branche, commits courts et explicites, pull request relue avant fusion.
 - Décisions d'architecture notées dans `docs/decisions/`.

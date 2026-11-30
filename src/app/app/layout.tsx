@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { logoutAction } from "@/app/actions";
+import { OfflineBanner } from "@/components/offline-banner";
 import { SiteHeader } from "@/components/site-header";
 import { getMessages } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
@@ -53,12 +54,16 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
       ) : null}
       <SiteHeader>
         <span className="hidden text-slate-500 sm:inline">{me.tenant.name}</span>
+        <Link href="/app/profile" className="font-medium text-slate-700 hover:text-teal-800" data-testid="profile-link">
+          {t.nav.profile}
+        </Link>
         <form action={logoutAction}>
           <button className="font-medium text-slate-700 hover:text-teal-800">{t.common.logout}</button>
         </form>
       </SiteHeader>
       <nav className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center gap-1 px-4 text-sm">
+        {/* Sur téléphone, la barre défile horizontalement au lieu de couper les libellés. */}
+        <div className="mx-auto flex max-w-5xl items-center gap-1 overflow-x-auto whitespace-nowrap px-4 text-sm">
           {links.map((l) => (
             <Link key={l.href} href={l.href} className="px-3 py-2.5 font-medium text-slate-600 hover:text-teal-800">
               {l.label}
@@ -72,6 +77,7 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
           </Link>
         </div>
       </nav>
+      <OfflineBanner text={t.offline.banner} />
       {children}
     </>
   );
