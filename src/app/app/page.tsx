@@ -22,6 +22,7 @@ export default async function DashboardPage() {
         { label: t.app.stats.unassigned, value: stats.unassigned, href: "/app/tickets?scope=unassigned", alert: false },
         { label: t.app.stats.mine, value: stats.mine, href: "/app/tickets?scope=mine", alert: false },
         { label: t.app.stats.critical, value: stats.critical, href: "/app/tickets?scope=open", alert: stats.critical > 0 },
+        { label: t.app.stats.breached, value: stats.breached, href: "/app/tickets?scope=breached", alert: stats.breached > 0 },
       ]
     : [{ label: t.app.stats.myOpen, value: stats.open, href: "/app/tickets", alert: false }];
 
@@ -36,7 +37,7 @@ export default async function DashboardPage() {
         ) : null}
       </div>
 
-      <dl className="mt-6 grid gap-4 sm:grid-cols-4">
+      <dl className="mt-6 grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
         {cards.map((c) => (
           <Link
             key={c.label}

@@ -7,15 +7,18 @@ import { getMessages } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
 import { supportAddress } from "@/server/mail/mailer";
 import { listMembersWithStatus } from "@/server/members";
+import { getSlaSettings } from "@/server/sla/settings";
 import { changeRoleAction, revokeAction } from "./actions";
 import { InviteForm } from "./invite-form";
+import { SlaForm } from "./sla-form";
 
 export default async function SettingsPage() {
   const me = await requireUser();
   if (me.role !== "admin") redirect("/app");
   const { locale, t } = await getMessages();
   const st = t.settings;
-  const { members, pending } = await listMembersWithStatus({ userId: me.id, tenantId: me.tenant.id, role: me.role });
+  const actor = { userId: me.id, tenantId: me.tenant.id, role: me.role };
+  const [{ members, pending }, sla] = await Promise.all([listMembersWithStatus(actor), getSlaSettings(actor)]);
   const address = supportAddress(me.tenant.slug);
   const roles = ROLES.map((r) => ({ value: r, label: t.app.roles[r] }));
 
@@ -75,6 +78,16 @@ export default async function SettingsPage() {
           </ul>
         </section>
       ) : null}
+
+      <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5" id="sla">
+        <h2 className="font-semibold">{st.sla.title}</h2>
+        <p className="mb-4 mt-1 text-sm text-slate-600">{st.sla.lead}</p>
+        <SlaForm
+          t={st.sla}
+          priorities={t.tickets.priorities}
+          initial={{ ...sla.calendar, policies: [1, 2, 3, 4].map((p) => sla.policies[p as 1 | 2 | 3 | 4]) }}
+        />
+      </section>
 
       <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
         <h2 className="mb-3 font-semibold">{st.members}</h2>

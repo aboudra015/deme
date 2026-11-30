@@ -51,3 +51,39 @@ export async function revokeAction(fd: FormData) {
   await revokeInvitation(await actor(), id);
   revalidatePath("/app/settings");
 }
+
+export type SlaState = { error?: "forbidden" | "invalid" | "unknown"; saved?: boolean } | undefined;
+
+const toMinutes = (hhmm: unknown) => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm ?? ""));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+};
+
+export async function saveSlaAction(_prev: SlaState, fd: FormData): Promise<SlaState> {
+  const { saveSlaSettings, SlaSettingsError } = await import("@/server/sla/settings");
+  const hours = (key: string) => Math.round(Number(String(fd.get(key) ?? "").replace(",", ".")) * 60);
+  try {
+    await saveSlaSettings(await actor(), {
+      workdays: fd.getAll("workdays").map(Number),
+      startMinute: toMinutes(fd.get("start")),
+      endMinute: toMinutes(fd.get("end")),
+      maliHolidays: fd.get("maliHolidays") === "on",
+      extraHolidays: String(fd.get("extraHolidays") ?? "")
+        .split(/[\s,;]+/)
+        .map((d) => d.trim())
+        .filter(Boolean),
+      policies: [1, 2, 3, 4].map((p) => ({
+        priority: p,
+        responseMinutes: hours(`response${p}`),
+        resolutionMinutes: hours(`resolution${p}`),
+        businessHours: fd.get(`business${p}`) === "on",
+      })),
+    });
+    revalidatePath("/app/settings");
+    return { saved: true };
+  } catch (err) {
+    if (err instanceof SlaSettingsError) return { error: err.code };
+    console.error(err);
+    return { error: "unknown" };
+  }
+}

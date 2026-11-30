@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   customType,
@@ -246,6 +247,18 @@ export const tickets = pgTable(
     categoryId: uuid("category_id").references(() => categories.id, { onDelete: "set null" }),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
     closedAt: timestamp("closed_at", { withTimezone: true }),
+    // SLA (sprint 3) — voir src/server/sla/
+    firstResponseAt: timestamp("first_response_at", { withTimezone: true }),
+    responseDueAt: timestamp("response_due_at", { withTimezone: true }),
+    resolutionDueAt: timestamp("resolution_due_at", { withTimezone: true }),
+    /** Le chrono de résolution est arrêté (ticket « en attente » ou « résolu ») depuis cet instant. */
+    slaPausedAt: timestamp("sla_paused_at", { withTimezone: true }),
+    /** Minutes ouvrées cumulées en pause, ajoutées à l'échéance de résolution. */
+    slaPausedMinutes: integer("sla_paused_minutes").notNull().default(0),
+    responseWarnedAt: timestamp("response_warned_at", { withTimezone: true }),
+    responseBreachedAt: timestamp("response_breached_at", { withTimezone: true }),
+    resolutionWarnedAt: timestamp("resolution_warned_at", { withTimezone: true }),
+    resolutionBreachedAt: timestamp("resolution_breached_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -265,6 +278,8 @@ export const TICKET_EVENT_TYPES = [
   "priority_changed",
   "commented",
   "attachment_added",
+  "sla_warning",
+  "sla_breached",
 ] as const;
 export type TicketEventType = (typeof TICKET_EVENT_TYPES)[number];
 
@@ -328,6 +343,34 @@ export const ticketAttachments = pgTable(
   (t) => [index("ticket_attachments_ticket_idx").on(t.ticketId)],
 );
 
+// ─── SLA (sprint 3) ────────────────────────────────────────────────────────
+
+/** Calendrier ouvré de la structure (une ligne par structure ; valeurs par défaut si absente). */
+export const slaSettings = pgTable("sla_settings", {
+  tenantId: uuid("tenant_id")
+    .primaryKey()
+    .references(() => tenants.id, { onDelete: "cascade" }),
+  workdays: integer("workdays").array().notNull().default(sql`'{1,2,3,4,5}'`),
+  startMinute: integer("start_minute").notNull().default(480),
+  endMinute: integer("end_minute").notNull().default(1020),
+  maliHolidays: boolean("mali_holidays").notNull().default(true),
+  extraHolidays: text("extra_holidays").array().notNull().default(sql`'{}'`),
+  ...timestamps,
+});
+
+/** Objectifs de délai par priorité, en minutes ouvrées (ou calendaires si businessHours = false). */
+export const slaPolicies = pgTable(
+  "sla_policies",
+  {
+    tenantId: tenantId(),
+    priority: integer("priority").$type<Priority>().notNull(),
+    responseMinutes: integer("response_minutes").notNull(),
+    resolutionMinutes: integer("resolution_minutes").notNull(),
+    businessHours: boolean("business_hours").notNull().default(true),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.priority] })],
+);
+
 /** Tables protégées par la Row-Level Security. Tout ajout ici doit aussi figurer dans une migration RLS. */
 export const TENANT_TABLES = [
   "teams",
@@ -338,4 +381,6 @@ export const TENANT_TABLES = [
   "ticket_events",
   "ticket_comments",
   "ticket_attachments",
+  "sla_settings",
+  "sla_policies",
 ] as const;

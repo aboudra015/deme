@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
-import { Field, formatDate, formatSize, inputClass, PriorityBadge, StatusBadge } from "@/components/ui";
+import { currentTime, Field, formatDate, formatSize, inputClass, PriorityBadge, SlaBadge, StatusBadge } from "@/components/ui";
 import { LEVELS, type Priority, type TicketStatus } from "@/db/schema";
 import { format, type Messages } from "@/i18n/messages";
 import { getMessages } from "@/i18n/server";
@@ -49,6 +49,7 @@ export default async function TicketPage(props: PageProps<"/app/tickets/[number]
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <StatusBadge status={ticket.status} label={t.tickets.statuses[ticket.status]} />
         <PriorityBadge priority={ticket.priority} label={t.tickets.priorities[ticket.priority]} />
+        {staff ? <SlaBadge ticket={ticket} labels={t.tickets.sla} /> : null}
       </div>
 
       <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_320px]">
@@ -110,6 +111,34 @@ export default async function TicketPage(props: PageProps<"/app/tickets/[number]
               <Detail label={f.created} value={formatDate(ticket.createdAt, locale, tz)} />
             </dl>
           </section>
+
+          {staff && ticket.resolutionDueAt ? (
+            <section className="rounded-xl border border-slate-200 bg-white p-5" data-testid="sla-panel">
+              <h2 className="mb-3 font-semibold">{t.tickets.sla.title}</h2>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+                <SlaLine
+                  label={t.tickets.sla.response}
+                  due={ticket.responseDueAt}
+                  doneAt={ticket.firstResponseAt}
+                  breached={Boolean(ticket.responseBreachedAt)}
+                  paused={false}
+                  t={t}
+                  locale={locale}
+                  tz={tz}
+                />
+                <SlaLine
+                  label={t.tickets.sla.resolution}
+                  due={ticket.resolutionDueAt}
+                  doneAt={ticket.resolvedAt}
+                  breached={Boolean(ticket.resolutionBreachedAt)}
+                  paused={Boolean(ticket.slaPausedAt) && ticket.status === "pending"}
+                  t={t}
+                  locale={locale}
+                  tz={tz}
+                />
+              </dl>
+            </section>
+          ) : null}
 
           {staff && !frozen && refs ? (
             <section className="rounded-xl border border-teal-200 bg-white p-5">
@@ -199,6 +228,46 @@ function Detail({ label, value }: { label: string; value: string }) {
   );
 }
 
+function SlaLine({
+  label,
+  due,
+  doneAt,
+  breached,
+  paused,
+  t,
+  locale,
+  tz,
+}: {
+  label: string;
+  due: Date | null;
+  doneAt: Date | null;
+  breached: boolean;
+  paused: boolean;
+  t: Messages;
+  locale: string;
+  tz: string;
+}) {
+  if (!due) return null;
+  const s = t.tickets.sla;
+  let state: React.ReactNode;
+  if (doneAt) {
+    const ok = doneAt <= due && !breached;
+    state = <span className={ok ? "text-emerald-700" : "text-red-700"}>{ok ? `✓ ${s.met}` : `⛔ ${s.missed}`}</span>;
+  } else if (paused) {
+    state = <span className="text-slate-500">⏸ {s.paused}</span>;
+  } else if (breached || due <= currentTime()) {
+    state = <span className="font-semibold text-red-700">⛔ {s.missed}</span>;
+  } else {
+    state = <span className="text-slate-700">{format(s.due, { date: formatDate(due, locale, tz) })}</span>;
+  }
+  return (
+    <>
+      <dt className="text-slate-500">{label}</dt>
+      <dd>{state}</dd>
+    </>
+  );
+}
+
 function Attachments({ files }: { files: { id: string; filename: string; size: number }[] }) {
   return (
     <ul className="mt-3 flex flex-wrap gap-2">
@@ -217,6 +286,9 @@ function Attachments({ files }: { files: { id: string; filename: string; size: n
 }
 
 function eventValue(t: Messages, type: string, raw: string | null, label: string | null) {
+  if ((type === "sla_warning" || type === "sla_breached") && raw) {
+    return t.tickets.sla.kinds[raw as "response" | "resolution"] ?? raw;
+  }
   if (type === "status_changed" && raw) return t.tickets.statuses[raw as TicketStatus] ?? raw;
   if (type === "priority_changed" && raw) return t.tickets.priorities[Number(raw) as Priority] ?? raw;
   if (type === "assignee_changed" && !raw) return t.tickets.fields.unassigned;
@@ -232,7 +304,12 @@ function TimelineEntry({ item, t, locale, tz }: { item: TimelineItem; t: Message
     });
     return (
       <li className="px-1 text-sm text-slate-500">
-        <span className="font-medium text-slate-700">{item.actorName ?? t.tickets.someone}</span> {text}
+        <span className="font-medium text-slate-700">
+          {item.actorName ?? (item.type.startsWith("sla_") ? t.tickets.sla.system : t.tickets.someone)}
+        </span>{" "}
+        <span className={item.type === "sla_breached" ? "font-medium text-red-700" : item.type === "sla_warning" ? "text-amber-700" : ""}>
+          {text}
+        </span>
         <span className="ml-2 text-xs">{when}</span>
       </li>
     );

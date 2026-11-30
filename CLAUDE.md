@@ -36,6 +36,7 @@ interface en français d'abord, tarifs en FCFA, paiement mobile money (via Nafa 
 pnpm dev            # serveur de développement (http://localhost:3000)
 pnpm db:migrate     # applique les migrations sur DATABASE_URL
 pnpm db:seed        # démo : demo@ (admin), agent@ (agent), employe@deme.africa (demandeuse) / demo-deme-2026
+pnpm sla:check      # surveillance SLA (tâche planifiée toutes les 5 min)
 pnpm test           # tests (base DATABASE_URL suffixée _test, ou TEST_DATABASE_URL)
 pnpm lint && pnpm typecheck && pnpm build
 ```
@@ -48,5 +49,7 @@ pnpm lint && pnpm typecheck && pnpm build
 - Emails : `sendMail()` uniquement (jamais d'appel direct à un fournisseur), envoyés après la transaction et sans faire
   échouer l'action ; le sujet porte toujours `[#n]`. Réception : `src/server/inbound-email.ts`.
 - Tickets : règles ITIL (priorité, transitions) dans `src/server/tickets/rules.ts`, chaque changement journalisé dans `ticket_events`.
+- SLA : échéances en colonnes du ticket, calcul ouvré pur dans `src/server/sla/calendar.ts`, mise à jour via `slaChanges()`
+  dans chaque modification de ticket, surveillance par `pnpm sla:check` (voir `docs/decisions/0004`).
 - Une fonctionnalité par branche, commits courts et explicites, pull request relue avant fusion.
 - Décisions d'architecture notées dans `docs/decisions/`.

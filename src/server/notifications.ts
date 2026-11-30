@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { tenants, user, type tickets } from "@/db/schema";
 import { appUrl, sendMail, supportAddress } from "./mail/mailer";
@@ -77,5 +77,53 @@ export async function notifyComment(ticket: Ticket, authorId: string, body: stri
     if (ticket.assigneeId) await send(ticket.tenantId, ticket.assigneeId, "requesterReply", ticket, { author, body });
   } else {
     await send(ticket.tenantId, ticket.requesterId, "staffReply", ticket, { author, body });
+  }
+}
+
+// ─── SLA ───────────────────────────────────────────────────────────────────
+
+const KIND_LABEL = {
+  fr: { response: "prise en charge", resolution: "résolution" },
+  en: { response: "response", resolution: "resolution" },
+} as const;
+
+/**
+ * Alerte à 75 % → agent affecté (ou administrateurs si personne n'est affecté).
+ * Dépassement → agent affecté ET administrateurs (escalade).
+ */
+export async function notifySla(alert: {
+  tenantId: string;
+  ticket: Ticket;
+  kind: "response" | "resolution";
+  level: "warning" | "breached";
+}) {
+  const { ticket } = alert;
+  const db = getDb();
+  const [tenant] = await db.select().from(tenants).where(eq(tenants.id, alert.tenantId));
+  if (!tenant) return;
+  const admins = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(and(eq(user.tenantId, alert.tenantId), eq(user.role, "admin")));
+
+  const recipients = new Set<string>();
+  if (ticket.assigneeId) recipients.add(ticket.assigneeId);
+  if (alert.level === "breached" || !ticket.assigneeId) for (const a of admins) recipients.add(a.id);
+
+  const { byId } = await context(alert.tenantId, [ticket.assigneeId]);
+  const due = alert.kind === "response" ? ticket.responseDueAt : ticket.resolutionDueAt;
+  const dueText = due
+    ? new Intl.DateTimeFormat(tenant.locale === "fr" ? "fr-FR" : "en-GB", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: tenant.timezone,
+      }).format(due)
+    : "";
+  for (const id of recipients) {
+    await send(alert.tenantId, id, alert.level === "warning" ? "slaWarning" : "slaBreached", ticket, {
+      kind: KIND_LABEL[tenant.locale][alert.kind],
+      due: dueText,
+      assignee: (ticket.assigneeId && byId.get(ticket.assigneeId)?.name) || "—",
+    });
   }
 }

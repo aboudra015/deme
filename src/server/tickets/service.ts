@@ -29,6 +29,7 @@ import {
   OPEN_STATUSES,
 } from "./rules";
 import { notifyAssigned, notifyComment, notifyResolved, notifyTicketCreated } from "../notifications";
+import { breachedCondition, dueDates, loadSlaConfig, slaChanges } from "../sla/service";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -78,7 +79,7 @@ export type UpdateTicketInput = {
   urgency?: Level;
 };
 
-export type TicketScope = "open" | "mine" | "unassigned" | "all";
+export type TicketScope = "open" | "mine" | "unassigned" | "breached" | "all";
 
 // ─── Validation ────────────────────────────────────────────────────────────
 
@@ -224,9 +225,16 @@ export async function createTicket(actor: Actor, input: CreateTicketInput) {
     if (categoryId) await assertCategory(tx, categoryId);
 
     const number = await nextTicketNumber(tx, actor.tenantId);
+    const now = new Date();
+    const priority = computePriority(impact, urgency);
+    const due = dueDates(now, priority, 0, await loadSlaConfig(tx, actor.tenantId));
     const [ticket] = await tx
       .insert(tickets)
       .values({
+        createdAt: now,
+        updatedAt: now,
+        responseDueAt: due.responseDueAt,
+        resolutionDueAt: due.resolutionDueAt,
         tenantId: actor.tenantId,
         number,
         type: input.type,
@@ -235,7 +243,7 @@ export async function createTicket(actor: Actor, input: CreateTicketInput) {
         status: assigneeId ? "assigned" : "new",
         impact,
         urgency,
-        priority: computePriority(impact, urgency),
+        priority,
         channel: input.channel ?? (staff ? "agent" : "portal"),
         requesterId,
         assigneeId,
@@ -268,6 +276,7 @@ export async function listTickets(
   }
   if (scope === "mine" && staff) conditions.push(eq(tickets.assigneeId, actor.userId));
   if (scope === "unassigned") conditions.push(isNull(tickets.assigneeId));
+  if (scope === "breached") conditions.push(breachedCondition()!);
   if (filters.type && (TICKET_TYPES as readonly string[]).includes(filters.type)) {
     conditions.push(eq(tickets.type, filters.type));
   }
@@ -289,6 +298,12 @@ export async function listTickets(
         priority: tickets.priority,
         createdAt: tickets.createdAt,
         updatedAt: tickets.updatedAt,
+        firstResponseAt: tickets.firstResponseAt,
+        responseDueAt: tickets.responseDueAt,
+        resolutionDueAt: tickets.resolutionDueAt,
+        slaPausedAt: tickets.slaPausedAt,
+        responseBreachedAt: tickets.responseBreachedAt,
+        resolutionBreachedAt: tickets.resolutionBreachedAt,
         requesterName: requester.name,
         assigneeName: assignee.name,
         teamName: teams.name,
@@ -509,6 +524,15 @@ export async function updateTicket(actor: Actor, ticketId: string, patch: Update
       if (t.status === "resolved" && status === "in_progress") changes.resolvedAt = null;
     }
 
+    // SLA : pause / reprise du chrono, nouvelle échéance si la priorité change, première réponse.
+    const finalPriority = changes.priority ?? t.priority;
+    Object.assign(
+      changes,
+      slaChanges(t, { status, priority: finalPriority }, await loadSlaConfig(tx, actor.tenantId), {
+        firstResponse: status !== t.status && (status === "in_progress" || status === "resolved"),
+      }),
+    );
+
     if (Object.keys(changes).length === 0) return { before: t, after: t };
     const [updated] = await tx.update(tickets).set(changes).where(eq(tickets.id, t.id)).returning();
     return { before: t, after: updated };
@@ -555,6 +579,12 @@ export async function addComment(
       if (t.status === "resolved") changes.resolvedAt = null;
       await logEvent(tx, actor, t.id, "status_changed", t.status, "in_progress");
     }
+    Object.assign(
+      changes,
+      slaChanges(t, { status: changes.status ?? t.status, priority: t.priority }, await loadSlaConfig(tx, actor.tenantId), {
+        firstResponse: staff && !isInternal,
+      }),
+    );
     const [ticket] = await tx.update(tickets).set(changes).where(eq(tickets.id, t.id)).returning();
     return { ticket, comment };
   });
@@ -615,6 +645,7 @@ export async function ticketStats(actor: Actor) {
         unassigned: sql<number>`count(*) filter (where ${inArray(tickets.status, [...OPEN_STATUSES])} and ${tickets.assigneeId} is null)`.mapWith(Number),
         mine: sql<number>`count(*) filter (where ${inArray(tickets.status, [...OPEN_STATUSES])} and ${tickets.assigneeId} = ${actor.userId})`.mapWith(Number),
         critical: sql<number>`count(*) filter (where ${inArray(tickets.status, [...OPEN_STATUSES])} and ${tickets.priority} = 1)`.mapWith(Number),
+        breached: sql<number>`count(*) filter (where ${breachedCondition()})`.mapWith(Number),
       })
       .from(tickets)
       .where(base);
