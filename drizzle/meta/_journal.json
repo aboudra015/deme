@@ -134,6 +134,20 @@
       "when": 1796040478322,
       "tag": "0018_csat_status_api_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796041761968,
+      "tag": "0019_automation",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796041762749,
+      "tag": "0020_automation_rls",
+      "breakpoints": true
     }
   ]
 }

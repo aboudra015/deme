@@ -21,6 +21,8 @@ import Link from "next/link";
 import { SurveyForm } from "@/components/survey-form";
 import { answerOnTicketAction } from "@/app/survey/actions";
 import { surveyForTicket } from "@/server/satisfaction";
+import { CannedPicker } from "@/components/canned-picker";
+import { fillTemplate, listCannedResponses } from "@/server/automation";
 import { linkAssetAction, unlinkAssetAction } from "../../assets/actions";
 import { assetLabel, assetOptions, myAssets, ticketAssetsFor } from "@/server/assets";
 
@@ -61,6 +63,21 @@ export default async function TicketPage(props: PageProps<"/app/tickets/[number]
   const as = t.assets;
   // Enquête de satisfaction : le demandeur la voit sur son ticket résolu (en plus du lien reçu par email).
   const survey = ticket.requesterId === me.id ? await surveyForTicket(actor, ticket.id) : null;
+  // Réponses types (agents, offre avec automatisations) : variables remplacées pour ce ticket.
+  const canned =
+    staff && !frozen && features(me.tenant.plan).automation
+      ? (await listCannedResponses(actor)).map((c) => ({
+          id: c.id,
+          title: c.title,
+          text: fillTemplate(c.body, {
+            requester: data.requesterName ?? "",
+            number: ticket.number,
+            title: ticket.title,
+            agent: me.name,
+          }),
+          statusLabel: c.setStatus ? t.tickets.statuses[c.setStatus] : null,
+        }))
+      : [];
 
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">
@@ -288,7 +305,9 @@ export default async function TicketPage(props: PageProps<"/app/tickets/[number]
               <ActionForm action={addCommentAction} errors={t.tickets.errors} submitLabel={t.tickets.send}>
                 <input type="hidden" name="ticketId" value={ticket.id} />
                 <input type="hidden" name="number" value={ticket.number} />
+                <CannedPicker items={canned} targetId="comment-body" t={t.automation.canned} />
                 <textarea
+                  id="comment-body"
                   name="body"
                   rows={4}
                   aria-label={t.tickets.addComment}

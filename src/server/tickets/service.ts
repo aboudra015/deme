@@ -1,6 +1,8 @@
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { getDb, withTenant, type Tx } from "@/db/client";
+import { applyRoutingRules } from "../automation";
+import { emitEvent, ticketPayload } from "../webhooks";
 import {
   categories,
   LEVELS,
@@ -279,18 +281,18 @@ export async function createTicket(
   if (title.length < 3 || title.length > 200) throw new TicketError("invalid", "titre invalide");
   if (description.length > 20_000) throw new TicketError("invalid", "description trop longue");
 
-  const urgency = input.urgency ?? 2;
-  const impact = staff ? (input.impact ?? 2) : 2;
-  assertLevel(urgency);
-  assertLevel(impact);
+  const chosenUrgency = input.urgency ?? 2;
+  const chosenImpact = staff ? (input.impact ?? 2) : 2;
+  assertLevel(chosenUrgency);
+  assertLevel(chosenImpact);
 
   const files = input.attachments ?? [];
   files.forEach(checkFile);
 
   const requesterId = staff && input.requesterId ? input.requesterId : actor.userId;
   if (requesterId !== actor.userId) await assertMember(actor.tenantId, requesterId);
-  const assigneeId = staff ? (input.assigneeId ?? null) : null;
-  if (assigneeId) await assertStaffMember(actor.tenantId, assigneeId);
+  const chosenAssigneeId = staff ? (input.assigneeId ?? null) : null;
+  if (chosenAssigneeId) await assertStaffMember(actor.tenantId, chosenAssigneeId);
 
   // Changement : fenêtre planifiée obligatoire ; approbation du CAB (administrateurs) sauf changement standard.
   let change: ChangeInput | null = null;
@@ -331,10 +333,18 @@ export async function createTicket(
   }
   async function insertTicket() {
     return withTenant(actor.tenantId, async (tx) => {
-    const teamId = trusted.teamId !== undefined ? trusted.teamId : staff ? (input.teamId ?? null) : null;
-    if (teamId) await assertTeam(tx, teamId);
+    const chosenTeamId = trusted.teamId !== undefined ? trusted.teamId : staff ? (input.teamId ?? null) : null;
+    if (chosenTeamId) await assertTeam(tx, chosenTeamId);
     const categoryId = input.categoryId ?? null;
     if (categoryId) await assertCategory(tx, categoryId);
+
+    // Règles de routage : elles complètent ce que la personne n'a pas choisi, sans jamais le remplacer.
+    const channel = input.channel ?? (staff ? "agent" : "portal");
+    const routed = await applyRoutingRules(tx, actor.tenantId, { type: input.type, categoryId, channel, title, description });
+    const teamId = chosenTeamId ?? routed?.teamId ?? null;
+    const assigneeId = chosenAssigneeId ?? routed?.assigneeId ?? null;
+    const impact = staff && input.impact !== undefined ? chosenImpact : (routed?.impact ?? chosenImpact);
+    const urgency = staff && input.urgency !== undefined ? chosenUrgency : (routed?.urgency ?? chosenUrgency);
 
     const number = await nextTicketNumber(tx, actor.tenantId);
     const now = new Date();
@@ -366,7 +376,7 @@ export async function createTicket(
         impact,
         urgency,
         priority,
-        channel: input.channel ?? (staff ? "agent" : "portal"),
+        channel,
         submissionKey,
         requesterId,
         assigneeId,
@@ -376,6 +386,7 @@ export async function createTicket(
       .returning();
 
     await logEvent(tx, actor, ticket.id, "created", null, ticket.status);
+    if (routed) await logEvent(tx, actor, ticket.id, "rule_applied", null, routed.ruleName);
     await storeAttachments(tx, actor, ticket.id, files, null, false);
     if (needsApproval) {
       await tx
@@ -387,6 +398,7 @@ export async function createTicket(
   });
   }
   await notifyTicketCreated(created);
+  await emitEvent(created.tenantId, "ticket.created", { ticket: ticketPayload(created) });
   if (needsApproval) for (const id of approverIds) await notifyApprovalRequested(created, id);
   return created;
 }
@@ -698,6 +710,17 @@ export async function updateTicket(actor: Actor, ticketId: string, patch: Update
   });
 
   if (after.assigneeId && after.assigneeId !== before.assigneeId) await notifyAssigned(after, actor.userId);
+  if (after !== before) {
+    // Champs modifiés, avec l'ancienne valeur : l'intégration sait ce qui a changé sans tout comparer.
+    const changes: Record<string, { from: unknown; to: unknown }> = {};
+    for (const k of ["status", "assigneeId", "teamId", "categoryId", "impact", "urgency", "priority"] as const) {
+      if (before[k] !== after[k]) changes[k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)] = { from: before[k], to: after[k] };
+    }
+    if (Object.keys(changes).length) await emitEvent(after.tenantId, "ticket.updated", { ticket: ticketPayload(after), changes });
+    if (after.status === "resolved" && before.status !== "resolved") {
+      await emitEvent(after.tenantId, "ticket.resolved", { ticket: ticketPayload(after) });
+    }
+  }
   if (after.status === "resolved" && before.status !== "resolved") {
     await notifyResolved(after);
     if (after.type === "problem") await resolveLinkedIncidents(actor, after);
@@ -752,6 +775,10 @@ export async function addComment(
   });
 
   await notifyComment(ticket, actor.userId, comment.body, comment.isInternal);
+  await emitEvent(ticket.tenantId, "ticket.commented", {
+    ticket: ticketPayload(ticket),
+    comment: { id: comment.id, author_id: comment.authorId, body: comment.body, internal: comment.isInternal, created_at: comment.createdAt },
+  });
   return comment;
 }
 

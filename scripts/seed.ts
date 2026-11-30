@@ -1,11 +1,12 @@
 import "dotenv/config";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { closeDb, getDb, withTenant } from "../src/db/client";
-import { assets, categories, kbArticles, satisfactionSurveys, serviceItems, statusServices, teams, tickets, tenants, user } from "../src/db/schema";
+import { assets, automationRules, categories, kbArticles, satisfactionSurveys, serviceItems, statusServices, teams, tickets, tenants, user } from "../src/db/schema";
 import { saveServiceItem } from "../src/server/catalog";
 import { addRelation, linkAsset, saveAsset } from "../src/server/assets";
 import { processInboundWhatsApp } from "../src/server/whatsapp/service";
 import { addIncidentUpdate, createIncident, saveService } from "../src/server/status-page";
+import { saveCannedResponse, saveRule } from "../src/server/automation";
 import { createArticle } from "../src/server/kb";
 import { addComment, createTicket, linkToProblem, updateTicket, type Actor } from "../src/server/tickets/service";
 import { addMember, createTenantWithAdmin } from "../src/server/tenants";
@@ -463,6 +464,56 @@ async function main() {
       }
     });
     console.log("Page d'état et enquêtes de satisfaction de démo créées (page publique : /status/<slug>).");
+  }
+
+  // Automatisations (sprint 10) : règles de routage et réponses types.
+  const hasRules = await withTenant(tenantId, (tx) => tx.select({ id: automationRules.id }).from(automationRules).limit(1));
+  if (hasRules.length === 0) {
+    const adminActor: Actor = { userId: admin.id, tenantId, role: "admin" };
+    const refs = await withTenant(tenantId, async (tx) => ({ teams: await tx.select().from(teams), categories: await tx.select().from(categories) }));
+    const team = (n: string) => refs.teams.find((x) => x.name === n)?.id ?? null;
+    const none = { types: [], categoryIds: [], channels: [] };
+    await saveRule(adminActor, null, {
+      name: "Coupures réseau → équipe Réseau, priorité haute",
+      position: 1,
+      active: true,
+      conditions: { ...none, keywords: ["internet", "wifi", "wi-fi", "réseau", "connexion", "vpn", "fibre"] },
+      setTeamId: team("Réseau et infrastructure"),
+      assignMode: "least_loaded",
+      setImpact: 1,
+      setUrgency: 2,
+    });
+    await saveRule(adminActor, null, {
+      name: "Imprimantes → Support",
+      position: 2,
+      active: true,
+      conditions: { ...none, keywords: ["imprimante", "impression", "toner", "scanner"] },
+      setTeamId: team("Support"),
+      assignMode: "least_loaded",
+    });
+    await saveRule(adminActor, null, {
+      name: "Messages WhatsApp → Support",
+      position: 3,
+      active: true,
+      conditions: { ...none, keywords: [], channels: ["whatsapp"] },
+      setTeamId: team("Support"),
+      assignMode: "none",
+    });
+    await saveCannedResponse(agentActor, null, {
+      title: "Demande de précision",
+      body: "Bonjour {demandeur},\n\nPour avancer sur votre demande {numero}, pouvez-vous nous envoyer une capture d'écran du message d'erreur ?\n\nMerci,\n{agent}",
+      setStatus: "pending",
+    });
+    await saveCannedResponse(agentActor, null, {
+      title: "Redémarrage du poste",
+      body: "Bonjour {demandeur},\n\nPouvez-vous redémarrer complètement votre ordinateur (Démarrer > Arrêter, puis rallumer) et nous dire si le problème persiste ?\n\n{agent}",
+    });
+    await saveCannedResponse(agentActor, null, {
+      title: "Résolu — à confirmer",
+      body: "Bonjour {demandeur},\n\nLe problème « {titre} » est corrigé de notre côté. N'hésitez pas à répondre si ce n'est pas le cas.\n\nBonne journée,\n{agent}",
+      setStatus: "resolved",
+    });
+    console.log("Règles de routage et réponses types de démo créées.");
   }
 
   const [tenant] = await db.select().from(tenants).where(eq(tenants.id, tenantId));
