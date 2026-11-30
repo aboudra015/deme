@@ -4,6 +4,7 @@ import { closeDb, getDb, withTenant } from "../src/db/client";
 import { assets, categories, kbArticles, serviceItems, teams, tickets, tenants, user } from "../src/db/schema";
 import { saveServiceItem } from "../src/server/catalog";
 import { addRelation, linkAsset, saveAsset } from "../src/server/assets";
+import { processInboundWhatsApp } from "../src/server/whatsapp/service";
 import { createArticle } from "../src/server/kb";
 import { addComment, createTicket, linkToProblem, updateTicket, type Actor } from "../src/server/tickets/service";
 import { addMember, createTenantWithAdmin } from "../src/server/tenants";
@@ -387,6 +388,22 @@ async function main() {
     const outlook = await byTitle("Outlook demande sans cesse le mot de passe");
     if (outlook) await linkAsset(agentActor, outlook.id, laptop.id);
     console.log("Parc de démo créé.");
+  }
+
+  // Canal WhatsApp (sprint 8) : numéro de la demandeuse relié, et un premier message reçu.
+  const waTicket = await withTenant(tenantId, (tx) =>
+    tx.select({ id: tickets.id }).from(tickets).where(eq(tickets.channel, "whatsapp")).limit(1),
+  );
+  if (waTicket.length === 0) {
+    await db.update(user).set({ phone: "22370000003", whatsappNotify: true }).where(eq(user.id, employeeId));
+    await processInboundWhatsApp({
+      id: `wamid.demo-${crypto.randomUUID()}`,
+      from: "22370000003",
+      name: "Mariam Cissé",
+      type: "text",
+      text: "Bonjour, le scanner de la comptabilité ne s'allume plus depuis ce matin.",
+    });
+    console.log("Ticket WhatsApp de démo créé (demandeuse : +223 70 00 00 03).");
   }
 
   const [tenant] = await db.select().from(tenants).where(eq(tenants.id, tenantId));

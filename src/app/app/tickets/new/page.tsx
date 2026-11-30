@@ -1,5 +1,6 @@
 import { ActionForm } from "@/components/action-form";
 import { KbSuggestions } from "@/components/kb-suggestions";
+import { SubmissionKey } from "@/components/submission-key";
 import { Field, inputClass } from "@/components/ui";
 import Link from "next/link";
 import { CHANGE_TYPES, LEVELS, RISK_LEVELS, TICKET_TYPES, type TicketType } from "@/db/schema";
@@ -36,6 +37,7 @@ export default async function NewTicketPage(props: PageProps<"/app/tickets/new">
       <div className="mt-6 rounded-xl border border-slate-200 bg-white p-6">
         <ActionForm action={createTicketAction} errors={t.tickets.errors} submitLabel={t.tickets.create}>
           <input type="hidden" name="type" value={type} />
+          <SubmissionKey />
           <nav aria-label={f.type} className="flex flex-wrap gap-2">
             {allowed.map((ty) => (
               <Link

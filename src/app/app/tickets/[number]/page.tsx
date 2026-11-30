@@ -467,11 +467,15 @@ function SlaLine({
   );
 }
 
-function Attachments({ files }: { files: { id: string; filename: string; size: number }[] }) {
+function Attachments({ files }: { files: { id: string; filename: string; mimeType: string; size: number }[] }) {
   return (
     <ul className="mt-3 flex flex-wrap gap-2">
       {files.map((a) => (
-        <li key={a.id}>
+        <li key={a.id} className="flex flex-col gap-1">
+          {/* Note vocale (WhatsApp) : écoute directe ; rien n'est téléchargé avant d'appuyer sur lecture. */}
+          {a.mimeType.startsWith("audio/") ? (
+            <audio controls preload="none" src={`/app/attachments/${a.id}`} className="h-9 max-w-full" />
+          ) : null}
           <a
             href={`/app/attachments/${a.id}`}
             className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-sm text-slate-700 hover:bg-slate-200"

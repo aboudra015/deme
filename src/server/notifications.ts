@@ -3,9 +3,10 @@ import { getDb } from "@/db/client";
 import { tenants, user, type tickets } from "@/db/schema";
 import { appUrl, sendMail, supportAddress } from "./mail/mailer";
 import { render, type TemplateName } from "./mail/templates";
+import { WA_NOTIFICATIONS, type WaNotification } from "./whatsapp/templates";
 
 /**
- * Notifications email liées aux tickets. Appelées APRÈS la validation de la transaction,
+ * Notifications email (et WhatsApp si la personne a relié son numéro) liées aux tickets. Appelées APRÈS la validation de la transaction,
  * elles ne font jamais échouer l'action (sendMail journalise les erreurs).
  */
 type Ticket = typeof tickets.$inferSelect;
@@ -49,6 +50,19 @@ async function send(
     ...extra,
   });
   await sendMail({ to: to.email, subject, text, replyTo: supportAddress(tenant.slug) });
+  if ((WA_NOTIFICATIONS as readonly string[]).includes(template)) {
+    // Import différé : le service WhatsApp dépend lui-même du service des tickets.
+    const { notifyWhatsApp } = await import("./whatsapp/service");
+    await notifyWhatsApp(tenant, recipientId, template as WaNotification, ticket, {
+      name: to.name,
+      tenant: tenant.name,
+      number: ticket.number,
+      title: ticket.title,
+      priority: `P${ticket.priority}`,
+      url: appUrl(`/app/tickets/${ticket.number}`),
+      ...extra,
+    });
+  }
 }
 
 export async function notifyTicketCreated(ticket: Ticket) {

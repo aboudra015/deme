@@ -81,6 +81,14 @@ export const user = pgTable(
     image: text("image"),
     tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
     role: text("role", { enum: ROLES }).notNull().default("requester"),
+    /** Numéro WhatsApp vérifié, chiffres seuls au format international (ex. 22370000000). */
+    phone: text("phone").unique(),
+    /** Recevoir les notifications de ses tickets sur WhatsApp (numéro vérifié requis). */
+    whatsappNotify: boolean("whatsapp_notify").notNull().default(true),
+    /** Vérification en cours : la personne envoie `phone_code` depuis `pending_phone` au numéro WhatsApp de Demè. */
+    pendingPhone: text("pending_phone"),
+    phoneCode: text("phone_code"),
+    phoneCodeExpiresAt: timestamp("phone_code_expires_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [index("user_tenant_idx").on(t.tenantId)],
@@ -261,6 +269,8 @@ export const tickets = pgTable(
     urgency: integer("urgency").$type<Level>().notNull().default(2),
     priority: integer("priority").$type<Priority>().notNull().default(3),
     channel: text("channel", { enum: TICKET_CHANNELS }).notNull().default("portal"),
+    /** Clé d'envoi du formulaire : un envoi rejoué (réseau coupé, double clic) ne crée pas de doublon. */
+    submissionKey: text("submission_key"),
     requesterId: text("requester_id")
       .notNull()
       .references(() => user.id),
@@ -298,6 +308,7 @@ export const tickets = pgTable(
     ...timestamps,
   },
   (t) => [
+    uniqueIndex("tickets_submission_idx").on(t.tenantId, t.submissionKey).where(sql`submission_key is not null`),
     uniqueIndex("tickets_tenant_number_idx").on(t.tenantId, t.number),
     index("tickets_tenant_status_idx").on(t.tenantId, t.status),
     index("tickets_requester_idx").on(t.requesterId),
@@ -597,6 +608,31 @@ export const ticketAssets = pgTable(
   (t) => [uniqueIndex("ticket_assets_unique_idx").on(t.ticketId, t.assetId), index("ticket_assets_asset_idx").on(t.assetId)],
 );
 
+// ─── WhatsApp ──────────────────────────────────────────────────────────────
+
+export const WHATSAPP_DIRECTIONS = ["in", "out"] as const;
+
+/**
+ * Messages WhatsApp échangés : déduplication des webhooks rejoués, fenêtre de 24 h de service client
+ * et rattachement d'une réponse (message cité) au bon ticket.
+ */
+export const whatsappMessages = pgTable(
+  "whatsapp_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    waMessageId: text("wa_message_id").notNull(),
+    direction: text("direction", { enum: WHATSAPP_DIRECTIONS }).notNull(),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    ticketId: uuid("ticket_id").references(() => tickets.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("whatsapp_messages_wa_idx").on(t.tenantId, t.waMessageId),
+    index("whatsapp_messages_user_idx").on(t.userId, t.direction, t.createdAt),
+  ],
+);
+
 /** Tables protégées par la Row-Level Security. Tout ajout ici doit aussi figurer dans une migration RLS. */
 export const TENANT_TABLES = [
   "teams",
@@ -616,4 +652,5 @@ export const TENANT_TABLES = [
   "assets",
   "asset_relations",
   "ticket_assets",
+  "whatsapp_messages",
 ] as const;

@@ -58,6 +58,13 @@ export const ALLOWED_MIME_TYPES = [
   "text/plain",
   "text/csv",
   "application/zip",
+  // Notes vocales et courtes vidéos (WhatsApp, téléphone).
+  "audio/ogg",
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/aac",
+  "audio/amr",
+  "video/mp4",
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "application/vnd.ms-excel",

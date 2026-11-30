@@ -80,7 +80,31 @@ export type CreateTicketInput = {
   attachments?: FileInput[];
   /** Fixé par le code serveur (ex. « email » pour la réception d'emails) ; jamais lu depuis un formulaire. */
   channel?: TicketChannel;
+  /**
+   * Clé unique de l'envoi (générée par le navigateur) : un formulaire rejoué après une coupure réseau
+   * ou un double clic renvoie le ticket déjà créé au lieu d'en créer un second.
+   */
+  submissionKey?: string;
 };
+
+/** Violation d'unicité PostgreSQL (Drizzle l'enveloppe dans `cause`). */
+function isUniqueViolation(err: unknown): boolean {
+  const e = err as { code?: string; cause?: unknown } | null;
+  return !!e && typeof e === "object" && (e.code === "23505" || (e.cause !== undefined && isUniqueViolation(e.cause)));
+}
+
+const SUBMISSION_KEY = /^[A-Za-z0-9-]{8,64}$/;
+
+/** Ticket déjà créé par cet envoi (clé aléatoire, unique dans la structure), s'il existe. */
+async function findSubmitted(actor: Actor, key: string) {
+  const [t] = await withTenant(actor.tenantId, (tx) =>
+    tx
+      .select()
+      .from(tickets)
+      .where(eq(tickets.submissionKey, key)),
+  );
+  return t;
+}
 
 export type UpdateTicketInput = {
   status?: TicketStatus;
@@ -290,7 +314,23 @@ export async function createTicket(
   for (const id of approverIds) await assertMember(actor.tenantId, id);
   const needsApproval = approverIds.length > 0;
 
-  const created = await withTenant(actor.tenantId, async (tx) => {
+  const submissionKey = input.submissionKey && SUBMISSION_KEY.test(input.submissionKey) ? input.submissionKey : null;
+  if (submissionKey) {
+    const already = await findSubmitted(actor, submissionKey);
+    if (already) return already;
+  }
+
+  let created: typeof tickets.$inferSelect;
+  try {
+    created = await insertTicket();
+  } catch (err) {
+    // Deux envois simultanés de la même clé : le second retrouve le ticket du premier.
+    const again = submissionKey && isUniqueViolation(err) ? await findSubmitted(actor, submissionKey) : undefined;
+    if (again) return again;
+    throw err;
+  }
+  async function insertTicket() {
+    return withTenant(actor.tenantId, async (tx) => {
     const teamId = trusted.teamId !== undefined ? trusted.teamId : staff ? (input.teamId ?? null) : null;
     if (teamId) await assertTeam(tx, teamId);
     const categoryId = input.categoryId ?? null;
@@ -327,6 +367,7 @@ export async function createTicket(
         urgency,
         priority,
         channel: input.channel ?? (staff ? "agent" : "portal"),
+        submissionKey,
         requesterId,
         assigneeId,
         teamId,
@@ -344,6 +385,7 @@ export async function createTicket(
     }
     return ticket;
   });
+  }
   await notifyTicketCreated(created);
   if (needsApproval) for (const id of approverIds) await notifyApprovalRequested(created, id);
   return created;
@@ -417,7 +459,7 @@ export type TimelineItem =
       authorName: string | null;
       body: string;
       isInternal: boolean;
-      attachments: { id: string; filename: string; size: number }[];
+      attachments: { id: string; filename: string; mimeType: string; size: number }[];
     }
   | {
       kind: "event";
@@ -459,6 +501,7 @@ export async function getTicket(actor: Actor, number: number) {
         .select({
           id: ticketAttachments.id,
           filename: ticketAttachments.filename,
+          mimeType: ticketAttachments.mimeType,
           size: ticketAttachments.size,
           commentId: ticketAttachments.commentId,
         })
