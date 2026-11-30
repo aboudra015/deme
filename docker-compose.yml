@@ -1,0 +1,20 @@
+# Démarrage local complet : docker compose up
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+  app:
+    build: .
+    depends_on: [db]
+    ports: ["3000:3000"]
+    environment:
+      DATABASE_URL: postgres://deme:deme@db:5432/deme
+      BETTER_AUTH_SECRET: change-me-change-me-change-me-change-me
+      BETTER_AUTH_URL: http://localhost:3000
+volumes:
+  pgdata:
