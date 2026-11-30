@@ -29,6 +29,18 @@ const T: Record<Locale, Record<string, Template>> = {
       subject: "[#{number}] Message du demandeur : {title}",
       text: "Bonjour {name},\n\n{author} a écrit sur le ticket #{number} :\n\n{body}\n\nOuvrir le ticket : {url}",
     },
+    approvalRequested: {
+      subject: "[#{number}] Votre accord est demandé : {title}",
+      text: "Bonjour {name},\n\n{requester} demande « {title} » (#{number}). Votre accord est nécessaire avant le traitement.\n\nApprouver ou refuser : {url}",
+    },
+    approved: {
+      subject: "[#{number}] Demande approuvée : {title}",
+      text: "Bonjour {name},\n\nVotre demande #{number} « {title} » a été approuvée. Elle est maintenant prise en charge par l'équipe support.\n\nSuivre la demande : {url}",
+    },
+    rejected: {
+      subject: "[#{number}] Demande refusée : {title}",
+      text: "Bonjour {name},\n\nVotre demande #{number} « {title} » a été refusée par {author}.\nMotif : {body}\n\nSuivre la demande : {url}",
+    },
     slaWarning: {
       subject: "[#{number}] ⚠ Échéance proche ({kind}) : {title}",
       text: "Bonjour {name},\n\nLe ticket #{number} « {title} » (priorité {priority}) atteint 75 % de son délai de {kind}.\nÉchéance : {due}.\n\nOuvrir le ticket : {url}",
@@ -62,6 +74,18 @@ const T: Record<Locale, Record<string, Template>> = {
     requesterReply: {
       subject: "[#{number}] Message from the requester: {title}",
       text: "Hello {name},\n\n{author} wrote on ticket #{number}:\n\n{body}\n\nOpen the ticket: {url}",
+    },
+    approvalRequested: {
+      subject: "[#{number}] Your approval is needed: {title}",
+      text: "Hello {name},\n\n{requester} requests \"{title}\" (#{number}). Your approval is needed before work starts.\n\nApprove or reject: {url}",
+    },
+    approved: {
+      subject: "[#{number}] Request approved: {title}",
+      text: "Hello {name},\n\nYour request #{number} \"{title}\" was approved. The support team is now handling it.\n\nFollow the request: {url}",
+    },
+    rejected: {
+      subject: "[#{number}] Request rejected: {title}",
+      text: "Hello {name},\n\nYour request #{number} \"{title}\" was rejected by {author}.\nReason: {body}\n\nFollow the request: {url}",
     },
     slaWarning: {
       subject: "[#{number}] ⚠ Deadline approaching ({kind}): {title}",

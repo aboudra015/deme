@@ -68,6 +68,21 @@ export async function notifyResolved(ticket: Ticket) {
   await send(ticket.tenantId, ticket.requesterId, "resolved", ticket);
 }
 
+export async function notifyApprovalRequested(ticket: Ticket, approverId: string) {
+  const { byId } = await context(ticket.tenantId, [ticket.requesterId]);
+  await send(ticket.tenantId, approverId, "approvalRequested", ticket, {
+    requester: byId.get(ticket.requesterId)?.name ?? "",
+  });
+}
+
+export async function notifyApprovalDecided(ticket: Ticket, decision: "approved" | "rejected", deciderId: string, comment: string) {
+  const { byId } = await context(ticket.tenantId, [deciderId]);
+  await send(ticket.tenantId, ticket.requesterId, decision, ticket, {
+    author: byId.get(deciderId)?.name ?? "",
+    body: comment || "—",
+  });
+}
+
 /** Réponse publique d'un agent → demandeur ; message du demandeur → agent affecté. */
 export async function notifyComment(ticket: Ticket, authorId: string, body: string, isInternal: boolean) {
   if (isInternal) return;

@@ -31,7 +31,7 @@ export const DEFAULT_POLICIES: Record<Priority, Policy> = {
 };
 
 /** Statuts où le chrono de résolution est arrêté. */
-export const PAUSED_STATUSES: readonly TicketStatus[] = ["pending", "resolved"];
+export const PAUSED_STATUSES: readonly TicketStatus[] = ["awaiting_approval", "pending", "resolved"];
 /** Statuts où les échéances sont surveillées. */
 export const ACTIVE_STATUSES: readonly TicketStatus[] = ["new", "assigned", "in_progress"];
 
