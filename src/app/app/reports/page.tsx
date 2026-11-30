@@ -5,6 +5,7 @@ import { format } from "@/i18n/messages";
 import { getMessages } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
 import { getReport, PERIODS, type Period } from "@/server/reports";
+import { satisfactionStats } from "@/server/satisfaction";
 import { features } from "@/server/billing/plans";
 import { isStaff } from "@/server/tickets/rules";
 
@@ -16,7 +17,13 @@ export default async function ReportsPage(props: PageProps<"/app/reports">) {
   const sp = await props.searchParams;
   const d = Number(Array.isArray(sp.days) ? sp.days[0] : sp.days);
   const days: Period = (PERIODS as readonly number[]).includes(d) ? (d as Period) : 30;
-  const report = await getReport({ userId: me.id, tenantId: me.tenant.id, role: me.role }, days);
+  const actor = { userId: me.id, tenantId: me.tenant.id, role: me.role };
+  const now = new Date();
+  const [report, csat] = await Promise.all([
+    getReport(actor, days),
+    features(me.tenant.plan).csat ? satisfactionStats(actor, new Date(now.getTime() - days * 86_400_000), now) : null,
+  ]);
+  const c = r.csat;
 
   const dayLabel = (iso: string) =>
     new Intl.DateTimeFormat(locale === "fr" ? "fr-FR" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(
@@ -167,6 +174,66 @@ export default async function ReportsPage(props: PageProps<"/app/reports">) {
           )}
         </section>
       </div>
+      {csat ? (
+        <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5" data-testid="csat-report">
+          <h2 className="font-semibold">{c.title}</h2>
+          {csat.answered === 0 ? (
+            <p className="mt-2 text-sm text-slate-500">{c.none}</p>
+          ) : (
+            <>
+              <dl className="mt-4 grid gap-4 sm:grid-cols-3">
+                <Tile label={c.score} value={`${csat.csat} %`} hint={format(c.base, { n: csat.answered, sent: csat.sent })} />
+                <Tile label={c.average} value={`${(csat.average ?? 0).toLocaleString(locale)} / 5`} />
+                <Tile label={c.responseRate} value={csat.responseRate === null ? "—" : `${csat.responseRate} %`} />
+              </dl>
+              <div className="mt-6 grid gap-6 lg:grid-cols-2">
+                <div>
+                  <h3 className="mb-3 text-sm font-semibold text-slate-700">{c.distribution}</h3>
+                  <HorizontalBars rows={[5, 4, 3, 2, 1].map((n) => ({ label: format(c.stars, { n }), value: csat.distribution[n - 1] }))} />
+                </div>
+                <div>
+                  <h3 className="mb-3 text-sm font-semibold text-slate-700">{c.byAgent}</h3>
+                  <table className="w-full text-left text-sm">
+                    <thead className="text-xs uppercase tracking-wide text-slate-500">
+                      <tr>
+                        <th className="py-1">{c.agent}</th>
+                        <th className="py-1 text-right">{c.answers}</th>
+                        <th className="py-1 text-right">CSAT</th>
+                        <th className="py-1 text-right">{c.average}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 tabular-nums">
+                      {csat.byAgent.map((a) => (
+                        <tr key={a.name ?? "-"}>
+                          <td className="py-1.5">{a.name ?? c.unassigned}</td>
+                          <td className="py-1.5 text-right">{a.answered}</td>
+                          <td className="py-1.5 text-right">{a.csat === null ? "—" : `${a.csat} %`}</td>
+                          <td className="py-1.5 text-right">{a.average === null ? "—" : a.average.toLocaleString(locale)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              {csat.comments.length ? (
+                <>
+                  <h3 className="mb-2 mt-6 text-sm font-semibold text-slate-700">{c.comments}</h3>
+                  <ul className="flex flex-col gap-2 text-sm">
+                    {csat.comments.map((x) => (
+                      <li key={`${x.number}-${x.answeredAt?.toISOString()}`} className="rounded-lg bg-slate-50 px-3 py-2">
+                        <span className="font-medium tabular-nums">{x.rating}/5</span> · <q className="italic">{x.comment}</q>{" "}
+                        <Link href={`/app/tickets/${x.number}`} className="text-teal-800 hover:underline">
+                          #{x.number}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </>
+          )}
+        </section>
+      ) : null}
     </main>
   );
 }

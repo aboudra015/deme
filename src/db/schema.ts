@@ -63,6 +63,10 @@ export const tenants = pgTable("tenants", {
   nafaSubscriptionExternalId: text("nafa_subscription_external_id"),
   paidUntil: timestamp("paid_until", { withTimezone: true }),
   trialReminderSentAt: timestamp("trial_reminder_sent_at", { withTimezone: true }),
+  /** Enquête de satisfaction envoyée au demandeur à la résolution d'un ticket (sprint 9). */
+  csatEnabled: boolean("csat_enabled").notNull().default(true),
+  /** Page d'état des services visible sans connexion à /status/<slug> (sprint 9). */
+  statusPagePublic: boolean("status_page_public").notNull().default(false),
   ...timestamps,
 });
 
@@ -238,7 +242,7 @@ export const LEVELS = [1, 2, 3] as const;
 export type Level = (typeof LEVELS)[number];
 export type Priority = 1 | 2 | 3 | 4;
 
-export const TICKET_CHANNELS = ["portal", "agent", "email", "whatsapp"] as const;
+export const TICKET_CHANNELS = ["portal", "agent", "email", "whatsapp", "api"] as const;
 export type TicketChannel = (typeof TICKET_CHANNELS)[number];
 
 /** Types de changement ITIL : standard (pré-approuvé), normal (CAB), urgent (CAB restreint, délai court). */
@@ -633,6 +637,125 @@ export const whatsappMessages = pgTable(
   ],
 );
 
+// ─── Satisfaction (CSAT) ───────────────────────────────────────────────────
+
+export const SURVEY_CHANNELS = ["web", "whatsapp"] as const;
+
+/** Une enquête par ticket résolu : note de 1 à 5 et commentaire facultatif. */
+export const satisfactionSurveys = pgTable(
+  "satisfaction_surveys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    requesterId: text("requester_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** Agent affecté au moment de la résolution (satisfaction par agent). */
+    assigneeId: text("assignee_id").references(() => user.id, { onDelete: "set null" }),
+    /** Empreinte SHA-256 du jeton du lien de réponse (le jeton lui-même n'est jamais stocké). */
+    tokenHash: text("token_hash").notNull(),
+    rating: integer("rating"),
+    comment: text("comment"),
+    answeredVia: text("answered_via", { enum: SURVEY_CHANNELS }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("satisfaction_ticket_idx").on(t.ticketId),
+    uniqueIndex("satisfaction_token_idx").on(t.tokenHash),
+    index("satisfaction_tenant_answered_idx").on(t.tenantId, t.answeredAt),
+  ],
+);
+
+// ─── État des services ─────────────────────────────────────────────────────
+
+/** Effet d'un incident sur les services touchés, du moins grave au plus grave. */
+export const SERVICE_STATUSES = ["operational", "maintenance", "degraded", "partial_outage", "major_outage"] as const;
+export type ServiceStatus = (typeof SERVICE_STATUSES)[number];
+export const INCIDENT_STATES = ["investigating", "identified", "monitoring", "resolved"] as const;
+export type IncidentState = (typeof INCIDENT_STATES)[number];
+
+/** Services affichés sur la page d'état (messagerie, Internet, logiciel de paie…). */
+export const statusServices = pgTable(
+  "status_services",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    position: integer("position").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index("status_services_tenant_idx").on(t.tenantId, t.position)],
+);
+
+/** Incident annoncé (ou maintenance planifiée) ; l'état d'un service découle de ses incidents en cours. */
+export const statusIncidents = pgTable(
+  "status_incidents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    title: text("title").notNull(),
+    effect: text("effect", { enum: SERVICE_STATUSES }).notNull().default("degraded"),
+    state: text("state", { enum: INCIDENT_STATES }).notNull().default("investigating"),
+    serviceIds: jsonb("service_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    /** Ticket interne lié (incident majeur), jamais affiché publiquement. */
+    ticketId: uuid("ticket_id").references(() => tickets.id, { onDelete: "set null" }),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("status_incidents_tenant_idx").on(t.tenantId, t.state, t.createdAt)],
+);
+
+export const statusIncidentUpdates = pgTable(
+  "status_incident_updates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    incidentId: uuid("incident_id")
+      .notNull()
+      .references(() => statusIncidents.id, { onDelete: "cascade" }),
+    state: text("state", { enum: INCIDENT_STATES }).notNull(),
+    message: text("message").notNull(),
+    authorId: text("author_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("status_updates_incident_idx").on(t.incidentId, t.createdAt)],
+);
+
+// ─── API REST ──────────────────────────────────────────────────────────────
+
+export const API_SCOPES = ["read", "write"] as const;
+export type ApiScope = (typeof API_SCOPES)[number];
+
+/**
+ * Clé d'API d'une structure. La clé complète n'est montrée qu'une fois ; on garde son empreinte SHA-256.
+ * Elle agit au nom de l'administrateur qui l'a créée (journal des tickets, droits).
+ */
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    name: text("name").notNull(),
+    /** Début de la clé, affiché pour la reconnaître (« deme_ab12cd… »). */
+    prefix: text("prefix").notNull(),
+    keyHash: text("key_hash").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    scope: text("scope", { enum: API_SCOPES }).notNull().default("read"),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("api_keys_hash_idx").on(t.keyHash), index("api_keys_tenant_idx").on(t.tenantId)],
+);
+
 /** Tables protégées par la Row-Level Security. Tout ajout ici doit aussi figurer dans une migration RLS. */
 export const TENANT_TABLES = [
   "teams",
@@ -653,4 +776,9 @@ export const TENANT_TABLES = [
   "asset_relations",
   "ticket_assets",
   "whatsapp_messages",
+  "satisfaction_surveys",
+  "status_services",
+  "status_incidents",
+  "status_incident_updates",
+  "api_keys",
 ] as const;

@@ -61,6 +61,7 @@ dans Nafa l'URL de webhook `https://<domaine>/api/webhooks/nafa`. Détails : `do
 - [x] Sprint 6 — catalogue de services à formulaires dynamiques avec approbation, gestion des changements (CAB, calendrier, risques, conflits), gestion des problèmes (incidents rattachés, résolution en cascade)
 - [x] Sprint 7 — parc informatique (CMDB légère) : actifs, attribution, garanties, relations et actifs impactés, rattachement aux tickets, import CSV depuis GLPI
 - [x] Sprint 8 — canal WhatsApp (tickets, réponses, photos et notes vocales, notifications), application installable (PWA), mode hors ligne et envois sans doublon
-- [ ] Sprint 9 — enquêtes de satisfaction, portail public de statut et API REST
+- [x] Sprint 9 — enquêtes de satisfaction (lien sans connexion ou note par WhatsApp, CSAT dans les rapports), page d'état des services (interne et publique), API REST v1 avec clés et description OpenAPI
+- [ ] Sprint 10 — automatisations (règles de routage, réponses types) et webhooks sortants
 
 Voir `CLAUDE.md` pour les règles du projet.

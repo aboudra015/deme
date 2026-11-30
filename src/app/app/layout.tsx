@@ -17,6 +17,7 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
     { href: "/app/tickets", label: isStaff(me.role) ? t.nav.tickets : t.nav.myRequests },
     ...(features(me.tenant.plan).catalog ? [{ href: "/app/catalog", label: t.nav.catalog }] : []),
     { href: "/app/kb", label: t.nav.kb },
+    ...(features(me.tenant.plan).statusPage ? [{ href: "/app/status", label: t.nav.status }] : []),
     ...(isStaff(me.role) && features(me.tenant.plan).itil ? [{ href: "/app/changes", label: t.nav.changes }] : []),
     ...(isStaff(me.role) && features(me.tenant.plan).assets ? [{ href: "/app/assets", label: t.nav.assets }] : []),
     ...(isStaff(me.role) && features(me.tenant.plan).reports ? [{ href: "/app/reports", label: t.nav.reports }] : []),
@@ -62,16 +63,18 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
         </form>
       </SiteHeader>
       <nav className="border-b border-slate-200 bg-white">
-        {/* Sur téléphone, la barre défile horizontalement au lieu de couper les libellés. */}
-        <div className="mx-auto flex max-w-5xl items-center gap-1 overflow-x-auto whitespace-nowrap px-4 text-sm">
-          {links.map((l) => (
-            <Link key={l.href} href={l.href} className="px-3 py-2.5 font-medium text-slate-600 hover:text-teal-800">
-              {l.label}
-            </Link>
-          ))}
+        <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 text-sm">
+          {/* Sur téléphone (ou avec beaucoup de modules), les liens défilent ; « Nouveau ticket » reste toujours visible. */}
+          <div className="flex min-w-0 flex-1 items-center overflow-x-auto whitespace-nowrap">
+            {links.map((l) => (
+              <Link key={l.href} href={l.href} className="px-2.5 py-2.5 font-medium text-slate-600 hover:text-teal-800">
+                {l.label}
+              </Link>
+            ))}
+          </div>
           <Link
             href="/app/tickets/new"
-            className="ml-auto my-1.5 rounded-lg bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800"
+            className="my-1.5 shrink-0 whitespace-nowrap rounded-lg bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800"
           >
             + {t.nav.newTicket}
           </Link>

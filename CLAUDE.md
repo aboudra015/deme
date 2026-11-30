@@ -73,7 +73,14 @@ pnpm lint && pnpm typecheck && pnpm build
 - Réseau instable : `experimental.useOffline` (actions renvoyées au retour du réseau) et clé d'envoi `submissionKey`
   pour toute création qu'un renvoi ne doit pas dupliquer. Service worker `public/sw.js` : page `/offline` et fichiers
   statiques seulement, jamais les données. Voir `docs/decisions/0008`.
-- Offres et facturation : `src/server/billing/` ; fonctions par offre via `features(plan)` (SLA, rapports, catalogue, parc, WhatsApp, ITIL),
+- Satisfaction : `src/server/satisfaction.ts` ; enquête préparée à la résolution (`notifyResolved`), lien `/survey/<tenantId>.<secret>`
+  sans connexion (seule l'empreinte SHA-256 est stockée), note « 1 » à « 5 » acceptée sur WhatsApp. Jamais pour un agent.
+- Page d'état : `src/server/status-page.ts` ; l'état d'un service découle de ses incidents en cours (jamais saisi).
+  Page publique `/status/<slug>` seulement si `tenants.status_page_public` ; jamais de lien vers un ticket interne.
+- API REST : `src/server/api/` (logique testable sans Next), routes fines dans `src/app/api/v1/`. Clé `deme_<tenant>_<secret>`
+  hachée, agit au nom de l'administrateur qui l'a créée ; portée read/write ; 120 requêtes/min ; `Idempotency-Key` ;
+  description `/api/v1/openapi.json` générée depuis les énumérations du schéma. Offre Pro (`features(plan).api`).
+- Offres et facturation : `src/server/billing/` ; fonctions par offre via `features(plan)` (SLA, rapports, catalogue, parc, WhatsApp, satisfaction, page d'état, ITIL, API),
   limite d'agents via `canAddStaff()`. Une offre payante n'est activée qu'au webhook `invoice.paid` de Nafa Billing.
 - Une fonctionnalité par branche, commits courts et explicites, pull request relue avant fusion.
 - Décisions d'architecture notées dans `docs/decisions/`.

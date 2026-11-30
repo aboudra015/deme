@@ -3,7 +3,7 @@ import { getDb } from "@/db/client";
 import { tenants, user, type tickets } from "@/db/schema";
 import { appUrl, sendMail, supportAddress } from "./mail/mailer";
 import { render, type TemplateName } from "./mail/templates";
-import { WA_NOTIFICATIONS, type WaNotification } from "./whatsapp/templates";
+import { WA_NOTIFICATIONS, waText, type WaNotification } from "./whatsapp/templates";
 
 /**
  * Notifications email (et WhatsApp si la personne a relié son numéro) liées aux tickets. Appelées APRÈS la validation de la transaction,
@@ -61,6 +61,8 @@ async function send(
       priority: `P${ticket.priority}`,
       url: appUrl(`/app/tickets/${ticket.number}`),
       ...extra,
+      // Sur WhatsApp, l'enquête se fait par un chiffre en réponse, pas par un lien.
+      survey: extra.surveyWa ?? "",
     });
   }
 }
@@ -78,8 +80,24 @@ export async function notifyAssigned(ticket: Ticket, actorId: string) {
   }
 }
 
+const SURVEY_LINE = {
+  fr: "\n\nVotre avis compte : notez notre intervention en un clic : {url}",
+  en: "\n\nYour feedback matters: rate our work in one click: {url}",
+} as const;
+
+/** Résolution → demandeur, avec l'enquête de satisfaction si la structure l'envoie. */
 export async function notifyResolved(ticket: Ticket) {
-  await send(ticket.tenantId, ticket.requesterId, "resolved", ticket);
+  const { prepareSurvey } = await import("./satisfaction");
+  const token = await prepareSurvey(ticket);
+  let survey = "";
+  let surveyWa = "";
+  if (token) {
+    const [tenant] = await getDb().select({ locale: tenants.locale }).from(tenants).where(eq(tenants.id, ticket.tenantId));
+    const locale = tenant?.locale ?? "fr";
+    survey = SURVEY_LINE[locale].replace("{url}", appUrl(`/survey/${token}`));
+    surveyWa = waText(locale, "surveyAsk");
+  }
+  await send(ticket.tenantId, ticket.requesterId, "resolved", ticket, { survey, surveyWa });
 }
 
 export async function notifyApprovalRequested(ticket: Ticket, approverId: string) {

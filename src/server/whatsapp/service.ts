@@ -167,7 +167,7 @@ export function parseWebhook(raw: unknown, phoneNumberId: string | null): Inboun
 
 export type InboundWhatsAppResult =
   | { status: "created" | "commented"; ticketNumber: number }
-  | { status: "verified" | "code_invalid" | "phone_taken" | "unknown_sender" | "not_included" | "duplicate" | "ignored" };
+  | { status: "verified" | "code_invalid" | "phone_taken" | "unknown_sender" | "not_included" | "duplicate" | "ignored" | "rated" };
 
 const SUPPORTED = new Set(["text", "image", "document", "audio", "video", "interactive", "button"]);
 const EXTENSIONS: Record<string, string> = {
@@ -274,6 +274,16 @@ export async function processInboundWhatsApp(msg: InboundWhatsApp): Promise<Inbo
   // Meta rejoue un webhook non acquitté : le même message n'est traité qu'une fois.
   const rowId = await recordMessage(tenant.id, { waMessageId: msg.id, direction: "in", userId: u.id });
   if (!rowId) return { status: "duplicate" };
+
+  // « 5 » ou « 4 très bien » après une résolution : c'est une note de satisfaction, pas un nouveau ticket.
+  if (msg.type === "text") {
+    const { answerSurveyByWhatsApp } = await import("../satisfaction");
+    const rating = await answerSurveyByWhatsApp(actor, msg.text);
+    if (rating) {
+      await reply(from, waText(locale, "surveyThanks", { rating }), { ...ctx, replyTo: msg.id });
+      return { status: "rated" };
+    }
+  }
 
   if (!SUPPORTED.has(msg.type)) {
     await reply(from, waText(locale, "unsupported"), { ...ctx, replyTo: msg.id });

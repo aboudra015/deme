@@ -12,6 +12,10 @@ import { getSlaSettings } from "@/server/sla/settings";
 import { changeRoleAction, revokeAction } from "./actions";
 import { InviteForm } from "./invite-form";
 import { SlaForm } from "./sla-form";
+import { ApiKeyForm } from "./api-key-form";
+import { revokeKeyAction, visibilityAction } from "./sprint9-actions";
+import { listApiKeys } from "@/server/api/keys";
+import { appUrl } from "@/server/mail/mailer";
 
 export default async function SettingsPage() {
   const me = await requireUser();
@@ -19,7 +23,12 @@ export default async function SettingsPage() {
   const { locale, t } = await getMessages();
   const st = t.settings;
   const actor = { userId: me.id, tenantId: me.tenant.id, role: me.role };
-  const [{ members, pending }, sla] = await Promise.all([listMembersWithStatus(actor), getSlaSettings(actor)]);
+  const plan = features(me.tenant.plan);
+  const [{ members, pending }, sla, keys] = await Promise.all([
+    listMembersWithStatus(actor),
+    getSlaSettings(actor),
+    plan.api ? listApiKeys(actor) : [],
+  ]);
   const address = supportAddress(me.tenant.slug);
   const roles = ROLES.map((r) => ({ value: r, label: t.app.roles[r] }));
 
@@ -152,6 +161,71 @@ export default async function SettingsPage() {
             </tbody>
           </table>
         </div>
+      </section>
+      <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5" id="visibility" data-testid="visibility-settings">
+        <h2 className="font-semibold">{st.visibility.title}</h2>
+        {!plan.csat ? (
+          <p className="mt-2 text-sm text-slate-500">{st.visibility.csatLocked}</p>
+        ) : (
+          <ActionForm action={visibilityAction} errors={st.api.errors} submitLabel={st.visibility.save} className="mt-3 flex flex-col gap-3">
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" name="csatEnabled" defaultChecked={me.tenant.csatEnabled} />
+              {st.visibility.csat}
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" name="statusPagePublic" defaultChecked={me.tenant.statusPagePublic} />
+              {st.visibility.statusPublic}
+            </label>
+            {me.tenant.statusPagePublic ? (
+              <p className="text-sm text-slate-600">{format(st.visibility.publicUrl, { url: appUrl(`/status/${me.tenant.slug}`) })}</p>
+            ) : null}
+          </ActionForm>
+        )}
+      </section>
+
+      <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5" id="api" data-testid="api-settings">
+        <h2 className="font-semibold">{st.api.title}</h2>
+        <p className="mt-1 text-sm text-slate-600">{st.api.lead}</p>
+        {!plan.api ? (
+          <p className="mt-2 text-sm text-slate-500">{st.api.locked}</p>
+        ) : (
+          <>
+            <div className="mt-4">
+              <ApiKeyForm t={st.api} />
+            </div>
+            {keys.length === 0 ? (
+              <p className="mt-4 text-sm text-slate-500">{st.api.none}</p>
+            ) : (
+              <ul className="mt-4 divide-y divide-slate-100 text-sm">
+                {keys.map((k) => (
+                  <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <span>
+                      <span className="font-medium">{k.name}</span> <code className="text-xs text-slate-500">{k.prefix}</code>
+                      <span className="block text-xs text-slate-500">
+                        {st.api.scopes[k.scope]} · {format(st.api.owner, { name: k.ownerName })} ·{" "}
+                        {k.lastUsedAt ? format(st.api.lastUsed, { date: formatDate(k.lastUsedAt, locale, me.tenant.timezone) }) : st.api.never}
+                      </span>
+                    </span>
+                    {k.revokedAt ? (
+                      <span className="text-xs font-medium text-slate-500">{st.api.revoked}</span>
+                    ) : (
+                      <ActionForm action={revokeKeyAction} errors={st.api.errors} submitLabel={st.api.revoke} submitClassName="text-sm text-red-700 hover:underline">
+                        <input type="hidden" name="id" value={k.id} />
+                      </ActionForm>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-4 text-sm">
+              <a href="/api/v1/openapi.json" className="font-medium text-teal-800 hover:underline">
+                {st.api.docs}
+              </a>
+            </p>
+            <p className="mt-2 text-xs text-slate-500">{st.api.example}</p>
+            <pre className="mt-1 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">{`curl -H "Authorization: Bearer deme_…" ${appUrl("/api/v1/tickets?status=new")}`}</pre>
+          </>
+        )}
       </section>
     </main>
   );

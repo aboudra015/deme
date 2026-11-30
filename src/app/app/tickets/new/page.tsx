@@ -1,3 +1,4 @@
+import { IncidentBanner } from "@/components/incident-banner";
 import { ActionForm } from "@/components/action-form";
 import { KbSuggestions } from "@/components/kb-suggestions";
 import { SubmissionKey } from "@/components/submission-key";
@@ -33,6 +34,7 @@ export default async function NewTicketPage(props: PageProps<"/app/tickets/new">
 
   return (
     <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-8">
+      <IncidentBanner actor={{ userId: me.id, tenantId: me.tenant.id, role: me.role }} plan={me.tenant.plan} t={t} />
       <h1 className="text-2xl font-bold">{t.nav.newTicket}</h1>
       <div className="mt-6 rounded-xl border border-slate-200 bg-white p-6">
         <ActionForm action={createTicketAction} errors={t.tickets.errors} submitLabel={t.tickets.create}>
