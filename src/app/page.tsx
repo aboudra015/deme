@@ -1,8 +1,12 @@
+import { redirect } from "next/navigation";
+import { isSovereign, signupOpen } from "@/server/edition";
 import Link from "next/link";
 import { SiteHeader } from "@/components/site-header";
 import { getMessages } from "@/i18n/server";
 
 export default async function HomePage() {
+  // Installation souveraine : pas de page commerciale, on va droit à la connexion (ou à l'installation).
+  if (isSovereign()) redirect((await signupOpen()) ? "/signup" : "/login");
   const { t } = await getMessages();
   return (
     <>

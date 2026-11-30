@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
+import { isSovereign } from "../edition";
 import { getDb, withTenant } from "@/db/client";
 import { billingInvoices, tenants, user, type Plan } from "@/db/schema";
 import { appUrl, sendMail } from "../mail/mailer";
@@ -93,7 +94,8 @@ async function storeInvoice(tenantId: string, inv: NafaInvoice) {
  * émise d'avance. Renvoie le lien de paiement (Wave / Orange Money).
  */
 export async function choosePlan(actor: Actor, plan: PayablePlan): Promise<{ paymentUrl: string | null }> {
-  if (actor.role !== "admin") throw new BillingError("forbidden");
+  // Souverain : l'offre est acquise, on ne la change pas (ni vers le haut ni vers Gratuit).
+  if (actor.role !== "admin" || isSovereign()) throw new BillingError("forbidden");
   if (!(PAYABLE_PLANS as readonly string[]).includes(plan)) throw new BillingError("invalid");
   if (!nafaConfigured()) throw new BillingError("not_configured");
   const tenant = await loadTenant(actor.tenantId);
@@ -135,7 +137,8 @@ export async function choosePlan(actor: Actor, plan: PayablePlan): Promise<{ pay
 
 /** Passage à l'offre Gratuit (résilie l'abonnement payant éventuel). */
 export async function switchToFree(actor: Actor) {
-  if (actor.role !== "admin") throw new BillingError("forbidden");
+  // Souverain : l'offre est acquise, on ne la change pas (ni vers le haut ni vers Gratuit).
+  if (actor.role !== "admin" || isSovereign()) throw new BillingError("forbidden");
   const tenant = await loadTenant(actor.tenantId);
   if ((await staffCount(tenant.id)) > PLAN_CATALOG.free.hardAgentLimit!) throw new BillingError("agent_limit");
   if (tenant.nafaSubscriptionExternalId && nafaConfigured()) {

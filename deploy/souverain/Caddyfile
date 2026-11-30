@@ -1,0 +1,12 @@
+# Proxy HTTPS devant Demè. DEME_TLS = « internal » (intranet, certificat interne) ou un email (Let's Encrypt).
+{$DEME_DOMAIN} {
+	tls {$DEME_TLS}
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	reverse_proxy app:3000
+}

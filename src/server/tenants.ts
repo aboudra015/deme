@@ -1,9 +1,10 @@
 import { APIError } from "better-auth/api";
-import { eq } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, withTenant } from "@/db/client";
 import { categories, teamMembers, teams, tenants, type Role } from "@/db/schema";
 import { getAuth } from "@/lib/auth";
+import { isSovereign } from "./edition";
 
 export const TRIAL_DAYS = 14;
 
@@ -17,7 +18,7 @@ export type SignupInput = z.infer<typeof signupSchema>;
 
 export type SignupResult =
   | { ok: true; tenantId: string; userId: string }
-  | { ok: false; error: "invalid" | "email_taken" | "unknown" };
+  | { ok: false; error: "invalid" | "email_taken" | "closed" | "unknown" };
 
 /** Catégories proposées à toute nouvelle structure (modifiables ensuite). */
 export const DEFAULT_CATEGORIES = [
@@ -63,16 +64,27 @@ export async function createTenantWithAdmin(raw: unknown): Promise<SignupResult>
   const input = parsed.data;
   const db = getDb();
 
-  const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
-  const [tenant] = await db
-    .insert(tenants)
-    .values({
-      name: input.organization,
-      slug: await uniqueSlug(slugify(input.organization)),
-      plan: "trial",
-      trialEndsAt,
-    })
-    .returning({ id: tenants.id });
+  const sovereign = isSovereign();
+  const slug = await uniqueSlug(slugify(input.organization));
+  // Souverain : une seule structure. Le verrou évite que deux premières inscriptions simultanées en créent deux.
+  const tenant = await db.transaction(async (tx) => {
+    if (sovereign) {
+      await tx.execute(sql`select pg_advisory_xact_lock(73120011)`);
+      const [{ n }] = await tx.select({ n: count() }).from(tenants);
+      if (n > 0) return null;
+    }
+    const [row] = await tx
+      .insert(tenants)
+      .values({
+        name: input.organization,
+        slug,
+        plan: sovereign ? "souverain" : "trial",
+        trialEndsAt: sovereign ? null : new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000),
+      })
+      .returning({ id: tenants.id });
+    return row;
+  });
+  if (!tenant) return { ok: false, error: "closed" };
 
   let userId: string;
   try {

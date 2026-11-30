@@ -8,6 +8,7 @@ import { format } from "@/i18n/messages";
 import { features } from "@/server/billing/plans";
 import { trialDaysLeft } from "@/server/tenants";
 import { isStaff } from "@/server/tickets/rules";
+import { isSovereign } from "@/server/edition";
 
 export default async function AppLayout({ children }: LayoutProps<"/app">) {
   const me = await requireUser();
@@ -25,7 +26,8 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
     ...(me.role === "admin"
       ? [
           { href: "/app/settings", label: t.nav.settings },
-          { href: "/app/billing", label: t.nav.billing },
+          // Souverain : pas d'abonnement, l'offre est acquise.
+          ...(isSovereign() ? [] : [{ href: "/app/billing", label: t.nav.billing }]),
         ]
       : []),
   ];

@@ -1,0 +1,100 @@
+# Demè — offre Souverain : installation complète sur un serveur de la structure.
+# Mise en route : ./install.sh (voir docs/installation-souverain.md). Les réglages sont dans .env.
+name: deme
+
+x-app: &app
+  image: ${DEME_IMAGE:-ghcr.io/aboudra015/deme}:${DEME_VERSION:-latest}
+  restart: unless-stopped
+  depends_on:
+    db:
+      condition: service_healthy
+  environment:
+    DATABASE_URL: postgres://deme:${DB_PASSWORD:?DB_PASSWORD manquant dans .env}@db:5432/deme
+    BETTER_AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET manquant dans .env}
+    BETTER_AUTH_URL: https://${DEME_DOMAIN:?DEME_DOMAIN manquant dans .env}
+    APP_URL: https://${DEME_DOMAIN}
+    DEME_EDITION: souverain
+    MAIL_DRIVER: ${MAIL_DRIVER:-log}
+    POSTMARK_SERVER_TOKEN: ${POSTMARK_SERVER_TOKEN:-}
+    MAIL_FROM: ${MAIL_FROM:-}
+    WHATSAPP_DRIVER: ${WHATSAPP_DRIVER:-log}
+    WHATSAPP_DISPLAY_NUMBER: ${WHATSAPP_DISPLAY_NUMBER:-}
+    WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+    WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+    WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+    WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+    WHATSAPP_TEMPLATE: ${WHATSAPP_TEMPLATE:-}
+    TZ: ${TZ:-Africa/Bamako}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      # Super-utilisateur réservé à l'initialisation et aux sauvegardes ; l'application utilise le rôle ordinaire « deme ».
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}
+      DEME_DB_PASSWORD: ${DB_PASSWORD}
+      TZ: ${TZ:-Africa/Bamako}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/10-deme.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d deme"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    <<: *app
+    command: ["web"]
+
+  cron:
+    <<: *app
+    command: ["cron"]
+    healthcheck:
+      disable: true
+    depends_on:
+      app:
+        condition: service_healthy
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_HOUR: ${BACKUP_HOUR:-02}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      TZ: ${TZ:-Africa/Bamako}
+    volumes:
+      - ${BACKUP_DIR:-./backups}:/backups
+      - ./backup.sh:/usr/local/bin/backup.sh:ro
+    entrypoint: ["sh", "/usr/local/bin/backup.sh"]
+    command: ["daemon"]
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      DEME_DOMAIN: ${DEME_DOMAIN}
+      # « internal » : certificat de l'autorité interne de Caddy (intranet) ; sinon un email pour Let's Encrypt.
+      DEME_TLS: ${DEME_TLS:-internal}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

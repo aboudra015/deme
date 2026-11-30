@@ -86,6 +86,10 @@ pnpm lint && pnpm typecheck && pnpm build
 - Webhooks sortants : `src/server/webhooks.ts` ; `emitEvent()` APRÈS la transaction (comme les notifications), livraisons en base,
   signature `Deme-Signature: t=…,v1=HMAC(secret, "t.corps")`, relances par `pnpm cron`, désactivation après 15 échecs.
   SSRF : HTTPS seulement et adresses privées refusées à la connexion (`safeLookup`). Tests : `WEBHOOKS_DISPATCH=manual`. Offre Pro.
+- Édition Souverain : `DEME_EDITION=souverain` (`src/server/edition.ts`) : une seule structure (inscription fermée après la
+  première, verrou consultatif), offre `souverain`, ni essai ni facturation. Image Docker (`Dockerfile`, sortie `standalone`,
+  scripts regroupés par esbuild dans `dist/`), installation dans `deploy/souverain/` (Caddy, cron, sauvegardes `pg_dump`
+  en super-utilisateur car la RLS est forcée). `/api/health` public. Essai d'installation complet : `deploy/souverain/ci-test.sh` (CI).
 - Offres et facturation : `src/server/billing/` ; fonctions par offre via `features(plan)` (SLA, rapports, catalogue, parc, WhatsApp, satisfaction, page d'état, automatisations, ITIL, API et webhooks),
   limite d'agents via `canAddStaff()`. Une offre payante n'est activée qu'au webhook `invoice.paid` de Nafa Billing.
 - Une fonctionnalité par branche, commits courts et explicites, pull request relue avant fusion.
