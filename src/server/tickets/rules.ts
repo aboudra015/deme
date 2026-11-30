@@ -20,6 +20,8 @@ export function computePriority(impact: Level, urgency: Level): Priority {
 
 /** Transitions autorisées du cycle de vie d'un ticket. */
 export const TRANSITIONS: Record<TicketStatus, readonly TicketStatus[]> = {
+  // La sortie normale d'« en attente d'approbation » se fait par les décisions des approbateurs (approvals.ts).
+  awaiting_approval: ["cancelled"],
   new: ["assigned", "in_progress", "pending", "resolved", "cancelled"],
   assigned: ["in_progress", "pending", "resolved", "cancelled"],
   in_progress: ["pending", "resolved", "cancelled"],
@@ -34,7 +36,7 @@ export function canTransition(from: TicketStatus, to: TicketStatus): boolean {
 }
 
 /** Statuts considérés comme « ouverts » (le ticket attend une action). */
-export const OPEN_STATUSES: readonly TicketStatus[] = ["new", "assigned", "in_progress", "pending"];
+export const OPEN_STATUSES: readonly TicketStatus[] = ["awaiting_approval", "new", "assigned", "in_progress", "pending"];
 
 export function isStaff(role: Role): boolean {
   return role === "admin" || role === "agent";

@@ -1,7 +1,20 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { LEVELS, TICKET_STATUSES, TICKET_TYPES, type Level, type TicketStatus, type TicketType } from "@/db/schema";
+import {
+  CHANGE_TYPES,
+  LEVELS,
+  RISK_LEVELS,
+  TICKET_STATUSES,
+  TICKET_TYPES,
+  type ChangeType,
+  type Level,
+  type RiskLevel,
+  type TicketStatus,
+  type TicketType,
+} from "@/db/schema";
+import { features } from "@/server/billing/plans";
+import { fromLocal } from "@/server/sla/calendar";
 import { requireUser } from "@/lib/session";
 import {
   addComment,
@@ -17,9 +30,16 @@ export type TicketFormState = { error?: TicketErrorCode | "too_many_files" | "un
 
 const MAX_FILES = 3;
 
-async function currentActor(): Promise<Actor> {
+async function currentActor(): Promise<Actor & { plan: Parameters<typeof features>[0]; timeZone: string }> {
   const me = await requireUser();
-  return { userId: me.id, tenantId: me.tenant.id, role: me.role };
+  return { userId: me.id, tenantId: me.tenant.id, role: me.role, plan: me.tenant.plan, timeZone: me.tenant.timezone };
+}
+
+/** Champ datetime-local, lu dans le fuseau de la structure. */
+function localDateTime(v: string, timeZone: string): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(v);
+  if (!m) return new Date(NaN);
+  return fromLocal(+m[1], +m[2], +m[3], +m[4] * 60 + +m[5], timeZone);
 }
 
 const str = (fd: FormData, key: string) => {
@@ -55,9 +75,23 @@ function toState(err: unknown): TicketFormState {
 export async function createTicketAction(_prev: TicketFormState, fd: FormData): Promise<TicketFormState> {
   const actor = await currentActor();
   const type = str(fd, "type");
+  if ((type === "problem" || type === "change") && !features(actor.plan).itil) return { error: "forbidden" };
+  const changeType = str(fd, "changeType");
+  const risk = str(fd, "risk");
   let number: number;
   try {
     const ticket = await createTicket(actor, {
+      change:
+        type === "change"
+          ? {
+              changeType: ((CHANGE_TYPES as readonly string[]).includes(changeType) ? changeType : "") as ChangeType,
+              risk: ((RISK_LEVELS as readonly string[]).includes(risk) ? risk : "") as RiskLevel,
+              plannedStart: localDateTime(str(fd, "plannedStart"), actor.timeZone),
+              plannedEnd: localDateTime(str(fd, "plannedEnd"), actor.timeZone),
+              implementationPlan: str(fd, "implementationPlan"),
+              rollbackPlan: str(fd, "rollbackPlan"),
+            }
+          : undefined,
       type: (TICKET_TYPES as readonly string[]).includes(type) ? (type as TicketType) : ("" as TicketType),
       title: str(fd, "title"),
       description: str(fd, "description"),

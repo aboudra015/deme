@@ -1,17 +1,24 @@
 import { ActionForm } from "@/components/action-form";
 import { KbSuggestions } from "@/components/kb-suggestions";
 import { Field, inputClass } from "@/components/ui";
-import { LEVELS, TICKET_TYPES } from "@/db/schema";
+import Link from "next/link";
+import { CHANGE_TYPES, LEVELS, RISK_LEVELS, TICKET_TYPES, type TicketType } from "@/db/schema";
+import { features } from "@/server/billing/plans";
 import { getMessages } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
 import { isStaff } from "@/server/tickets/rules";
 import { listMembers, listStaff, listTeamsAndCategories } from "@/server/tickets/service";
 import { createTicketAction } from "../actions";
 
-export default async function NewTicketPage() {
+export default async function NewTicketPage(props: PageProps<"/app/tickets/new">) {
   const me = await requireUser();
   const { t } = await getMessages();
   const staff = isStaff(me.role);
+  const sp = await props.searchParams;
+  const allowed: TicketType[] = staff && features(me.tenant.plan).itil ? [...TICKET_TYPES] : ["incident", "request"];
+  const asked = (Array.isArray(sp.type) ? sp.type[0] : sp.type) as TicketType;
+  const type: TicketType = allowed.includes(asked) ? asked : "incident";
+  const it = t.tickets.itil;
   const f = t.tickets.fields;
 
   const [{ teams, categories }, agents, members] = await Promise.all([
@@ -25,15 +32,21 @@ export default async function NewTicketPage() {
       <h1 className="text-2xl font-bold">{t.nav.newTicket}</h1>
       <div className="mt-6 rounded-xl border border-slate-200 bg-white p-6">
         <ActionForm action={createTicketAction} errors={t.tickets.errors} submitLabel={t.tickets.create}>
-          <fieldset className="flex gap-4">
-            <legend className="mb-1 text-sm font-medium text-slate-700">{f.type}</legend>
-            {TICKET_TYPES.map((ty, i) => (
-              <label key={ty} className="flex items-center gap-2 text-sm">
-                <input type="radio" name="type" value={ty} defaultChecked={i === 0} />
+          <input type="hidden" name="type" value={type} />
+          <nav aria-label={f.type} className="flex flex-wrap gap-2">
+            {allowed.map((ty) => (
+              <Link
+                key={ty}
+                href={`/app/tickets/new?type=${ty}`}
+                aria-current={ty === type ? "page" : undefined}
+                className={`rounded-full px-3 py-1 text-sm font-medium ${
+                  ty === type ? "bg-teal-700 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:text-teal-800"
+                }`}
+              >
                 {t.tickets.types[ty]}
-              </label>
+              </Link>
             ))}
-          </fieldset>
+          </nav>
 
           <Field label={f.title}>
             <input name="title" required minLength={3} maxLength={200} placeholder={f.titleHint} className={inputClass} />
@@ -65,6 +78,46 @@ export default async function NewTicketPage() {
               </select>
             </Field>
           </div>
+
+          {type === "change" ? (
+            <div className="grid gap-4 rounded-lg border border-purple-200 bg-purple-50 p-4 sm:grid-cols-2">
+              <p className="text-sm text-purple-900 sm:col-span-2">{it.cabHint}</p>
+              <Field label={it.changeType}>
+                <select name="changeType" defaultValue="normal" className={inputClass}>
+                  {CHANGE_TYPES.map((c) => (
+                    <option key={c} value={c}>
+                      {it.changeTypes[c]}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label={it.risk}>
+                <select name="risk" defaultValue="medium" className={inputClass}>
+                  {RISK_LEVELS.map((r) => (
+                    <option key={r} value={r}>
+                      {it.risks[r]}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label={it.plannedStart}>
+                <input type="datetime-local" name="plannedStart" required className={inputClass} />
+              </Field>
+              <Field label={it.plannedEnd}>
+                <input type="datetime-local" name="plannedEnd" required className={inputClass} />
+              </Field>
+              <div className="sm:col-span-2">
+                <Field label={it.implementationPlan}>
+                  <textarea name="implementationPlan" rows={3} className={inputClass} />
+                </Field>
+              </div>
+              <div className="sm:col-span-2">
+                <Field label={it.rollbackPlan}>
+                  <textarea name="rollbackPlan" rows={2} className={inputClass} />
+                </Field>
+              </div>
+            </div>
+          ) : null}
 
           {staff ? (
             <div className="grid gap-4 rounded-lg bg-slate-50 p-4 sm:grid-cols-2">

@@ -8,12 +8,16 @@ import { requireUser } from "@/lib/session";
 import { formatTicketNumber, isStaff, TRANSITIONS } from "@/server/tickets/rules";
 import {
   getTicket,
+  openProblems,
   listStaff,
   listTeamsAndCategories,
   TicketError,
   type TimelineItem,
 } from "@/server/tickets/service";
 import { addCommentAction, updateTicketAction } from "../actions";
+import { decideApprovalAction, linkProblemAction, saveItilDetailsAction } from "../itil-actions";
+import { features } from "@/server/billing/plans";
+import Link from "next/link";
 
 export default async function TicketPage(props: PageProps<"/app/tickets/[number]">) {
   const me = await requireUser();
@@ -39,6 +43,10 @@ export default async function TicketPage(props: PageProps<"/app/tickets/[number]
     : [null, []];
 
   const statusOptions: TicketStatus[] = [ticket.status, ...TRANSITIONS[ticket.status]];
+  const it = t.tickets.itil;
+  const itil = features(me.tenant.plan).itil;
+  const myApproval = data.approvals.find((a) => a.approverId === me.id && a.status === "pending");
+  const problems = staff && itil && ticket.type === "incident" && !frozen ? await openProblems(actor) : [];
 
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">
@@ -60,6 +68,124 @@ export default async function TicketPage(props: PageProps<"/app/tickets/[number]
             </div>
           ) : null}
           {data.attachments.length ? <Attachments files={data.attachments} /> : null}
+
+          {data.approvals.length ? (
+            <section className="mt-6 rounded-xl border border-purple-200 bg-white p-5" data-testid="approvals">
+              <h2 className="mb-3 font-semibold">{it.approvals}</h2>
+              <ul className="flex flex-col gap-1 text-sm">
+                {data.approvals.map((a) => (
+                  <li key={a.approverId}>
+                    <span className="font-medium">{a.name}</span> — {it.approvalStatus[a.status]}
+                    {a.comment ? <span className="text-slate-500"> · {a.comment}</span> : null}
+                  </li>
+                ))}
+              </ul>
+              {myApproval && ticket.status === "awaiting_approval" ? (
+                <ActionForm
+                  action={decideApprovalAction}
+                  errors={t.tickets.errors}
+                  submitLabel={it.approve}
+                  className="mt-4 flex flex-col gap-3"
+                >
+                  <input type="hidden" name="ticketId" value={ticket.id} />
+                  <input type="hidden" name="number" value={ticket.number} />
+                  <textarea name="comment" rows={2} placeholder={it.rejectReason} aria-label={it.rejectReason} className={inputClass} />
+                  <div className="flex gap-4 text-sm">
+                    <label className="flex items-center gap-2">
+                      <input type="radio" name="decision" value="approved" defaultChecked /> {it.approve}
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input type="radio" name="decision" value="rejected" /> {it.reject}
+                    </label>
+                  </div>
+                </ActionForm>
+              ) : null}
+            </section>
+          ) : null}
+
+          {ticket.type === "change" && staff ? (
+            <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5" data-testid="change-panel">
+              <h2 className="mb-3 font-semibold">{it.change}</h2>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                <dt className="text-slate-500">{it.changeType}</dt>
+                <dd>{ticket.changeType ? it.changeTypes[ticket.changeType] : "—"}</dd>
+                <dt className="text-slate-500">{it.risk}</dt>
+                <dd>{ticket.risk ? it.risks[ticket.risk] : "—"}</dd>
+                <dt className="text-slate-500">{it.plannedStart}</dt>
+                <dd>{ticket.plannedStart ? formatDate(ticket.plannedStart, locale, tz) : "—"}</dd>
+                <dt className="text-slate-500">{it.plannedEnd}</dt>
+                <dd>{ticket.plannedEnd ? formatDate(ticket.plannedEnd, locale, tz) : "—"}</dd>
+              </dl>
+              <ActionForm action={saveItilDetailsAction} errors={t.tickets.errors} submitLabel={it.saveDetails} className="mt-4 flex flex-col gap-3">
+                <input type="hidden" name="ticketId" value={ticket.id} />
+                <input type="hidden" name="number" value={ticket.number} />
+                <Field label={it.implementationPlan}>
+                  <textarea name="implementationPlan" rows={4} defaultValue={ticket.implementationPlan ?? ""} disabled={frozen} className={inputClass} />
+                </Field>
+                <Field label={it.rollbackPlan}>
+                  <textarea name="rollbackPlan" rows={3} defaultValue={ticket.rollbackPlan ?? ""} disabled={frozen} className={inputClass} />
+                </Field>
+              </ActionForm>
+            </section>
+          ) : null}
+
+          {ticket.type === "problem" && staff ? (
+            <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5" data-testid="problem-panel">
+              <h2 className="mb-3 font-semibold">{it.problem}</h2>
+              <ActionForm action={saveItilDetailsAction} errors={t.tickets.errors} submitLabel={it.saveDetails} className="flex flex-col gap-3">
+                <input type="hidden" name="ticketId" value={ticket.id} />
+                <input type="hidden" name="number" value={ticket.number} />
+                <Field label={it.rootCause}>
+                  <textarea name="rootCause" rows={3} defaultValue={ticket.rootCause ?? ""} disabled={frozen} className={inputClass} />
+                </Field>
+                <Field label={it.workaround} hint={it.workaroundHint}>
+                  <textarea name="workaround" rows={3} defaultValue={ticket.workaround ?? ""} disabled={frozen} className={inputClass} />
+                </Field>
+              </ActionForm>
+              <h3 className="mb-2 mt-5 text-sm font-semibold">{it.linkedIncidents}</h3>
+              {data.linkedIncidents.length === 0 ? (
+                <p className="text-sm text-slate-500">{it.noLinked}</p>
+              ) : (
+                <ul className="flex flex-col gap-1 text-sm">
+                  {data.linkedIncidents.map((i) => (
+                    <li key={i.id}>
+                      <Link href={`/app/tickets/${i.number}`} className="text-teal-800 hover:underline">
+                        {formatTicketNumber(i.number)} {i.title}
+                      </Link>{" "}
+                      <StatusBadge status={i.status} label={t.tickets.statuses[i.status]} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ) : null}
+
+          {ticket.type === "incident" && staff && (data.problem || problems.length) ? (
+            <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5" data-testid="problem-link">
+              <h2 className="mb-3 font-semibold">{it.linkProblem}</h2>
+              {data.problem ? (
+                <p className="mb-3 text-sm">
+                  <Link href={`/app/tickets/${data.problem.number}`} className="text-teal-800 hover:underline">
+                    {formatTicketNumber(data.problem.number)} {data.problem.title}
+                  </Link>
+                </p>
+              ) : null}
+              {!frozen && itil ? (
+                <ActionForm action={linkProblemAction} errors={t.tickets.errors} submitLabel={it.link} className="flex flex-wrap items-end gap-3">
+                  <input type="hidden" name="ticketId" value={ticket.id} />
+                  <input type="hidden" name="number" value={ticket.number} />
+                  <select name="problemId" defaultValue={ticket.problemId ?? ""} aria-label={it.linkProblem} className={`${inputClass} w-auto`}>
+                    <option value="">{it.noProblem}</option>
+                    {problems.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {formatTicketNumber(p.number)} {p.title}
+                      </option>
+                    ))}
+                  </select>
+                </ActionForm>
+              ) : null}
+            </section>
+          ) : null}
 
           <h2 className="mt-8 text-lg font-semibold">{t.tickets.history}</h2>
           <ol className="mt-3 flex flex-col gap-3">

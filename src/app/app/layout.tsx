@@ -14,7 +14,9 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
   const links = [
     { href: "/app", label: t.nav.dashboard },
     { href: "/app/tickets", label: isStaff(me.role) ? t.nav.tickets : t.nav.myRequests },
+    ...(features(me.tenant.plan).catalog ? [{ href: "/app/catalog", label: t.nav.catalog }] : []),
     { href: "/app/kb", label: t.nav.kb },
+    ...(isStaff(me.role) && features(me.tenant.plan).itil ? [{ href: "/app/changes", label: t.nav.changes }] : []),
     ...(isStaff(me.role) && features(me.tenant.plan).reports ? [{ href: "/app/reports", label: t.nav.reports }] : []),
     ...(me.role === "admin"
       ? [

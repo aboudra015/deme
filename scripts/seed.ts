@@ -1,9 +1,10 @@
 import "dotenv/config";
 import { eq } from "drizzle-orm";
 import { closeDb, getDb, withTenant } from "../src/db/client";
-import { categories, kbArticles, teams, tickets, tenants, user } from "../src/db/schema";
+import { categories, kbArticles, serviceItems, teams, tickets, tenants, user } from "../src/db/schema";
+import { saveServiceItem } from "../src/server/catalog";
 import { createArticle } from "../src/server/kb";
-import { addComment, createTicket, updateTicket, type Actor } from "../src/server/tickets/service";
+import { addComment, createTicket, linkToProblem, updateTicket, type Actor } from "../src/server/tickets/service";
 import { addMember, createTenantWithAdmin } from "../src/server/tenants";
 
 /**
@@ -204,6 +205,83 @@ async function main() {
       );
     }
     console.log("Historique de démo créé.");
+  }
+
+  // Catalogue de services, problème et changement (sprint 6)
+  const hasItems = await withTenant(tenantId, (tx) => tx.select({ id: serviceItems.id }).from(serviceItems).limit(1));
+  if (hasItems.length === 0) {
+    const adminActor: Actor = { userId: admin.id, tenantId, role: "admin" };
+    const refs = await withTenant(tenantId, async (tx) => ({
+      teams: await tx.select().from(teams),
+      categories: await tx.select().from(categories),
+    }));
+    const team = (n: string) => refs.teams.find((x) => x.name === n)?.id ?? null;
+    const cat = (n: string) => refs.categories.find((x) => x.name === n)?.id ?? null;
+    await saveServiceItem(adminActor, null, {
+      name: "Nouvel arrivant : création des accès",
+      description: "Compte Windows, messagerie et accès aux applications pour un nouveau collaborateur.",
+      fieldsText: "Nom complet | texte | obligatoire\nService | liste | obligatoire | Comptabilité, Commercial, Direction, Logistique\nDate d'arrivée | date | obligatoire\nBesoin d'un ordinateur | case",
+      categoryId: cat("Comptes et accès"),
+      teamId: team("Support"),
+      approverId: admin.id,
+      active: true,
+    });
+    await saveServiceItem(adminActor, null, {
+      name: "Demande de matériel",
+      description: "Écran, clavier, souris, casque… Livraison sous 5 jours ouvrés selon le stock.",
+      fieldsText: "Matériel | liste | obligatoire | Écran, Clavier, Souris, Casque, Autre\nQuantité | nombre | obligatoire\nJustification | texte long",
+      categoryId: cat("Demande de matériel"),
+      teamId: team("Support"),
+      approverId: null,
+      active: true,
+    });
+    await saveServiceItem(adminActor, null, {
+      name: "Réinitialisation de mot de passe",
+      description: "Pour la messagerie ou une application métier.",
+      fieldsText: "Application | liste | obligatoire | Messagerie, Logiciel comptable, Autre",
+      categoryId: cat("Comptes et accès"),
+      teamId: team("Support"),
+      approverId: null,
+      active: true,
+    });
+
+    const problem = await createTicket(agentActor, {
+      type: "problem",
+      title: "Coupures Internet répétées le matin",
+      description: "Trois coupures en deux semaines, toujours entre 9 h et 10 h.",
+      categoryId: cat("Réseau et Internet"),
+      impact: 2,
+      urgency: 2,
+      assigneeId: agentId,
+      teamId: team("Réseau et infrastructure"),
+    });
+    const outage = await withTenant(tenantId, (tx) =>
+      tx.select({ id: tickets.id }).from(tickets).where(eq(tickets.title, "Coupure Internet sur tout le bâtiment")),
+    );
+    if (outage[0]) await linkToProblem(agentActor, outage[0].id, problem.id);
+
+    const start = new Date();
+    start.setUTCDate(start.getUTCDate() + 3);
+    start.setUTCHours(18, 0, 0, 0);
+    await createTicket(agentActor, {
+      type: "change",
+      title: "Remplacement du routeur principal",
+      description: "Remplacer le routeur fourni par l'opérateur par un modèle avec bascule 4G.",
+      categoryId: cat("Réseau et Internet"),
+      impact: 2,
+      urgency: 3,
+      assigneeId: agentId,
+      teamId: team("Réseau et infrastructure"),
+      change: {
+        changeType: "normal",
+        risk: "medium",
+        plannedStart: start,
+        plannedEnd: new Date(start.getTime() + 2 * 3600_000),
+        implementationPlan: "1. Sauvegarder la configuration\n2. Installer le nouveau routeur\n3. Tester la bascule 4G",
+        rollbackPlan: "Rebrancher l'ancien routeur (configuration conservée).",
+      },
+    });
+    console.log("Catalogue, problème et changement de démo créés.");
   }
 
   const [tenant] = await db.select().from(tenants).where(eq(tenants.id, tenantId));

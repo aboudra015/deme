@@ -22,6 +22,7 @@ export function Field({
 }
 
 const STATUS_STYLES: Record<TicketStatus, string> = {
+  awaiting_approval: "bg-purple-50 text-purple-800 ring-purple-200",
   new: "bg-sky-50 text-sky-800 ring-sky-200",
   assigned: "bg-indigo-50 text-indigo-800 ring-indigo-200",
   in_progress: "bg-amber-50 text-amber-800 ring-amber-200",

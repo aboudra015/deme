@@ -56,6 +56,12 @@ pnpm lint && pnpm typecheck && pnpm build
   Les demandeurs ne voient que les articles publiés ET publics.
 - Rapports : `src/server/reports.ts` (agents et admins) ; graphiques SVG sans bibliothèque dans `src/components/charts.tsx`.
   CSV : séparateur « ; », BOM UTF-8, cellules commençant par = + - @ neutralisées.
+- Catalogue de services : `src/server/catalog.ts` ; champs décrits en texte « Libellé | type | obligatoire | options »,
+  réponses validées côté serveur et stockées dans `tickets.form_data`. Offres Essentiel et plus (`features(plan).catalog`).
+- Approbations : `ticket_approvals`, unanimité requise, un refus (motif obligatoire) annule le ticket ; le SLA démarre
+  à l'approbation (statut `awaiting_approval` en pause). Changements normaux/urgents : CAB = tous les admins.
+- Changements et problèmes : réservés aux agents et à l'offre Pro (`features(plan).itil`). Résoudre un problème
+  résout ses incidents rattachés en y copiant le contournement. Voir `docs/decisions/0006`.
 - Offres et facturation : `src/server/billing/` ; fonctions par offre via `features(plan)` (SLA, rapports),
   limite d'agents via `canAddStaff()`. Une offre payante n'est activée qu'au webhook `invoice.paid` de Nafa Billing.
 - Une fonctionnalité par branche, commits courts et explicites, pull request relue avant fusion.

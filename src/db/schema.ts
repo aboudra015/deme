@@ -4,6 +4,7 @@ import {
   customType,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -207,11 +208,12 @@ export const categories = pgTable(
 
 // ─── Tickets (sprint 1) ────────────────────────────────────────────────────
 
-export const TICKET_TYPES = ["incident", "request"] as const;
+export const TICKET_TYPES = ["incident", "request", "problem", "change"] as const;
 export type TicketType = (typeof TICKET_TYPES)[number];
 
 /** Cycle de vie ITIL. Les transitions autorisées sont dans src/server/tickets/rules.ts. */
 export const TICKET_STATUSES = [
+  "awaiting_approval",
   "new",
   "assigned",
   "in_progress",
@@ -229,6 +231,12 @@ export type Priority = 1 | 2 | 3 | 4;
 
 export const TICKET_CHANNELS = ["portal", "agent", "email", "whatsapp"] as const;
 export type TicketChannel = (typeof TICKET_CHANNELS)[number];
+
+/** Types de changement ITIL : standard (pré-approuvé), normal (CAB), urgent (CAB restreint, délai court). */
+export const CHANGE_TYPES = ["standard", "normal", "emergency"] as const;
+export type ChangeType = (typeof CHANGE_TYPES)[number];
+export const RISK_LEVELS = ["low", "medium", "high"] as const;
+export type RiskLevel = (typeof RISK_LEVELS)[number];
 
 /** Dernier numéro de ticket attribué, par structure (numérotation #1, #2… propre à chaque client). */
 export const ticketCounters = pgTable("ticket_counters", {
@@ -272,6 +280,20 @@ export const tickets = pgTable(
     responseBreachedAt: timestamp("response_breached_at", { withTimezone: true }),
     resolutionWarnedAt: timestamp("resolution_warned_at", { withTimezone: true }),
     resolutionBreachedAt: timestamp("resolution_breached_at", { withTimezone: true }),
+    // Sprint 6 — catalogue, problèmes, changements
+    /** Incident rattaché à un problème (le ticket parent est de type « problem »). */
+    problemId: uuid("problem_id").references((): AnyPgColumn => tickets.id, { onDelete: "set null" }),
+    serviceItemId: uuid("service_item_id").references((): AnyPgColumn => serviceItems.id, { onDelete: "set null" }),
+    /** Réponses au formulaire du catalogue : { libellé: valeur }. */
+    formData: jsonb("form_data").$type<Record<string, string | number | boolean>>(),
+    rootCause: text("root_cause"),
+    workaround: text("workaround"),
+    changeType: text("change_type", { enum: CHANGE_TYPES }),
+    risk: text("risk", { enum: RISK_LEVELS }),
+    plannedStart: timestamp("planned_start", { withTimezone: true }),
+    plannedEnd: timestamp("planned_end", { withTimezone: true }),
+    implementationPlan: text("implementation_plan"),
+    rollbackPlan: text("rollback_plan"),
     ...timestamps,
   },
   (t) => [
@@ -293,6 +315,11 @@ export const TICKET_EVENT_TYPES = [
   "attachment_added",
   "sla_warning",
   "sla_breached",
+  "approval_requested",
+  "approved",
+  "rejected",
+  "problem_linked",
+  "resolved_by_problem",
 ] as const;
 export type TicketEventType = (typeof TICKET_EVENT_TYPES)[number];
 
@@ -439,6 +466,56 @@ export const billingInvoices = pgTable(
   (t) => [index("billing_invoices_tenant_idx").on(t.tenantId)],
 );
 
+// ─── Catalogue de services et approbations (sprint 6) ──────────────────────
+
+export const FIELD_TYPES = ["text", "textarea", "number", "date", "select", "checkbox"] as const;
+export type FieldType = (typeof FIELD_TYPES)[number];
+export type ServiceField = { key: string; label: string; type: FieldType; required: boolean; options?: string[] };
+
+export const serviceItems = pgTable(
+  "service_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    categoryId: uuid("category_id").references(() => categories.id, { onDelete: "set null" }),
+    teamId: uuid("team_id").references(() => teams.id, { onDelete: "set null" }),
+    fields: jsonb("fields").$type<ServiceField[]>().notNull().default(sql`'[]'::jsonb`),
+    /** Si renseigné, la demande attend l'accord de cette personne (ex. responsable hiérarchique). */
+    approverId: text("approver_id").references(() => user.id, { onDelete: "set null" }),
+    active: boolean("active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [index("service_items_tenant_idx").on(t.tenantId)],
+);
+
+export const APPROVAL_STATUSES = ["pending", "approved", "rejected"] as const;
+export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
+
+/** Accords requis sur un ticket (demande du catalogue, changement soumis au CAB). Tous doivent approuver. */
+export const ticketApprovals = pgTable(
+  "ticket_approvals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    approverId: text("approver_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    status: text("status", { enum: APPROVAL_STATUSES }).notNull().default("pending"),
+    comment: text("comment"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("ticket_approvals_unique_idx").on(t.ticketId, t.approverId),
+    index("ticket_approvals_approver_idx").on(t.approverId, t.status),
+  ],
+);
+
 /** Tables protégées par la Row-Level Security. Tout ajout ici doit aussi figurer dans une migration RLS. */
 export const TENANT_TABLES = [
   "teams",
@@ -453,4 +530,6 @@ export const TENANT_TABLES = [
   "sla_policies",
   "kb_articles",
   "billing_invoices",
+  "service_items",
+  "ticket_approvals",
 ] as const;

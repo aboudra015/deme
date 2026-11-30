@@ -4,7 +4,8 @@ import { format } from "@/i18n/messages";
 import { getMessages } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
 import { isStaff } from "@/server/tickets/rules";
-import { listTickets, ticketStats } from "@/server/tickets/service";
+import { formatTicketNumber } from "@/server/tickets/rules";
+import { listTickets, myPendingApprovals, ticketStats } from "@/server/tickets/service";
 import { trialDaysLeft } from "@/server/tenants";
 
 export default async function DashboardPage() {
@@ -13,7 +14,11 @@ export default async function DashboardPage() {
   const actor = { userId: me.id, tenantId: me.tenant.id, role: me.role };
   const staff = isStaff(me.role);
 
-  const [stats, top] = await Promise.all([ticketStats(actor), listTickets(actor, { scope: "open" })]);
+  const [stats, top, approvals] = await Promise.all([
+    ticketStats(actor),
+    listTickets(actor, { scope: "open" }),
+    myPendingApprovals(actor),
+  ]);
   const daysLeft = trialDaysLeft(me.tenant.trialEndsAt);
 
   const cards = staff
@@ -49,6 +54,24 @@ export default async function DashboardPage() {
           </Link>
         ))}
       </dl>
+
+      {approvals.length ? (
+        <section className="mt-8 rounded-xl border border-purple-200 bg-purple-50 p-5" data-testid="my-approvals">
+          <h2 className="font-semibold text-purple-900">
+            {t.tickets.itil.myApprovals} ({approvals.length})
+          </h2>
+          <ul className="mt-2 flex flex-col gap-1 text-sm">
+            {approvals.map((a) => (
+              <li key={a.id}>
+                <Link href={`/app/tickets/${a.number}`} className="text-purple-900 underline">
+                  {formatTicketNumber(a.number)} {a.title}
+                </Link>{" "}
+                <span className="text-purple-700">· {t.tickets.types[a.type]}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="mt-10">
         <div className="mb-3 flex items-baseline justify-between">

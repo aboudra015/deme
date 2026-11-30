@@ -16,6 +16,11 @@ import {
   type Level,
   type Role,
   type TicketChannel,
+  type ChangeType,
+  type RiskLevel,
+  CHANGE_TYPES,
+  RISK_LEVELS,
+  ticketApprovals,
   type TicketEventType,
   type TicketStatus,
   type TicketType,
@@ -28,7 +33,14 @@ import {
   MAX_ATTACHMENT_BYTES,
   OPEN_STATUSES,
 } from "./rules";
-import { notifyAssigned, notifyComment, notifyResolved, notifyTicketCreated } from "../notifications";
+import {
+  notifyApprovalRequested,
+  notifyApprovalDecided,
+  notifyAssigned,
+  notifyComment,
+  notifyResolved,
+  notifyTicketCreated,
+} from "../notifications";
 import { breachedCondition, dueDates, loadSlaConfig, slaChanges } from "../sla/service";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
@@ -191,14 +203,52 @@ async function storeAttachments(
 async function loadVisibleTicket(tx: Tx, actor: Actor, where: SQL) {
   const [t] = await tx.select().from(tickets).where(where);
   if (!t) throw new TicketError("not_found");
-  if (!isStaff(actor.role) && t.requesterId !== actor.userId) throw new TicketError("not_found");
+  if (!isStaff(actor.role) && t.requesterId !== actor.userId) {
+    // Un approbateur (ex. responsable hiérarchique) voit le ticket qu'il doit approuver.
+    const [a] = await tx
+      .select({ id: ticketApprovals.id })
+      .from(ticketApprovals)
+      .where(and(eq(ticketApprovals.ticketId, t.id), eq(ticketApprovals.approverId, actor.userId)));
+    if (!a) throw new TicketError("not_found");
+  }
   return t;
+}
+
+/** Champs fixés par le code serveur (catalogue, CAB), jamais lus depuis un formulaire. */
+export type TrustedTicketFields = {
+  teamId?: string | null;
+  approverIds?: string[];
+  serviceItemId?: string | null;
+  formData?: Record<string, string | number | boolean> | null;
+};
+
+export type ChangeInput = {
+  changeType: ChangeType;
+  risk: RiskLevel;
+  plannedStart: Date;
+  plannedEnd: Date;
+  implementationPlan?: string;
+  rollbackPlan?: string;
+};
+
+async function adminIds(tenantId: string) {
+  const rows = await getDb()
+    .select({ id: user.id })
+    .from(user)
+    .where(and(eq(user.tenantId, tenantId), eq(user.role, "admin")));
+  return rows.map((r) => r.id);
 }
 
 // ─── API publique ──────────────────────────────────────────────────────────
 
-export async function createTicket(actor: Actor, input: CreateTicketInput) {
+export async function createTicket(
+  actor: Actor,
+  input: CreateTicketInput & { change?: ChangeInput },
+  trusted: TrustedTicketFields = {},
+) {
   const staff = isStaff(actor.role);
+  // Problèmes et changements : réservés aux agents.
+  if ((input.type === "problem" || input.type === "change") && !staff) throw new TicketError("forbidden");
   const title = input.title?.trim() ?? "";
   const description = input.description?.trim() ?? "";
   if (!(TICKET_TYPES as readonly string[]).includes(input.type)) throw new TicketError("invalid", "type invalide");
@@ -218,8 +268,30 @@ export async function createTicket(actor: Actor, input: CreateTicketInput) {
   const assigneeId = staff ? (input.assigneeId ?? null) : null;
   if (assigneeId) await assertStaffMember(actor.tenantId, assigneeId);
 
+  // Changement : fenêtre planifiée obligatoire ; approbation du CAB (administrateurs) sauf changement standard.
+  let change: ChangeInput | null = null;
+  let approverIds = [...new Set(trusted.approverIds ?? [])];
+  if (input.type === "change") {
+    change = input.change ?? null;
+    if (
+      !change ||
+      !(CHANGE_TYPES as readonly string[]).includes(change.changeType) ||
+      !(RISK_LEVELS as readonly string[]).includes(change.risk) ||
+      !(change.plannedStart instanceof Date) ||
+      !(change.plannedEnd instanceof Date) ||
+      Number.isNaN(change.plannedStart.getTime()) ||
+      Number.isNaN(change.plannedEnd.getTime()) ||
+      change.plannedEnd <= change.plannedStart
+    ) {
+      throw new TicketError("invalid", "changement invalide");
+    }
+    if (change.changeType !== "standard" && approverIds.length === 0) approverIds = await adminIds(actor.tenantId);
+  }
+  for (const id of approverIds) await assertMember(actor.tenantId, id);
+  const needsApproval = approverIds.length > 0;
+
   const created = await withTenant(actor.tenantId, async (tx) => {
-    const teamId = staff ? (input.teamId ?? null) : null;
+    const teamId = trusted.teamId !== undefined ? trusted.teamId : staff ? (input.teamId ?? null) : null;
     if (teamId) await assertTeam(tx, teamId);
     const categoryId = input.categoryId ?? null;
     if (categoryId) await assertCategory(tx, categoryId);
@@ -240,7 +312,17 @@ export async function createTicket(actor: Actor, input: CreateTicketInput) {
         type: input.type,
         title,
         description,
-        status: assigneeId ? "assigned" : "new",
+        status: needsApproval ? "awaiting_approval" : assigneeId ? "assigned" : "new",
+        // En attente d'approbation : le chrono SLA ne court pas.
+        slaPausedAt: needsApproval ? now : null,
+        serviceItemId: trusted.serviceItemId ?? null,
+        formData: trusted.formData ?? null,
+        changeType: change?.changeType ?? null,
+        risk: change?.risk ?? null,
+        plannedStart: change?.plannedStart ?? null,
+        plannedEnd: change?.plannedEnd ?? null,
+        implementationPlan: change?.implementationPlan?.trim().slice(0, 20_000) || null,
+        rollbackPlan: change?.rollbackPlan?.trim().slice(0, 20_000) || null,
         impact,
         urgency,
         priority,
@@ -254,9 +336,16 @@ export async function createTicket(actor: Actor, input: CreateTicketInput) {
 
     await logEvent(tx, actor, ticket.id, "created", null, ticket.status);
     await storeAttachments(tx, actor, ticket.id, files, null, false);
+    if (needsApproval) {
+      await tx
+        .insert(ticketApprovals)
+        .values(approverIds.map((approverId) => ({ tenantId: actor.tenantId, ticketId: ticket.id, approverId })));
+      await logEvent(tx, actor, ticket.id, "approval_requested", null, String(approverIds.length));
+    }
     return ticket;
   });
   await notifyTicketCreated(created);
+  if (needsApproval) for (const id of approverIds) await notifyApprovalRequested(created, id);
   return created;
 }
 
@@ -444,8 +533,35 @@ export async function getTicket(actor: Actor, number: number) {
         })),
     ].sort((a, b) => a.at.getTime() - b.at.getTime());
 
+    const [approvals, linkedIncidents, problem] = await Promise.all([
+      tx
+        .select({
+          approverId: ticketApprovals.approverId,
+          name: user.name,
+          status: ticketApprovals.status,
+          comment: ticketApprovals.comment,
+          decidedAt: ticketApprovals.decidedAt,
+        })
+        .from(ticketApprovals)
+        .innerJoin(user, eq(user.id, ticketApprovals.approverId))
+        .where(eq(ticketApprovals.ticketId, t.id)),
+      t.type === "problem"
+        ? tx
+            .select({ id: tickets.id, number: tickets.number, title: tickets.title, status: tickets.status })
+            .from(tickets)
+            .where(eq(tickets.problemId, t.id))
+            .orderBy(asc(tickets.number))
+        : Promise.resolve([]),
+      t.problemId && staff
+        ? tx.select({ id: tickets.id, number: tickets.number, title: tickets.title }).from(tickets).where(eq(tickets.id, t.problemId))
+        : Promise.resolve([]),
+    ]);
+
     return {
       ticket: t,
+      approvals,
+      linkedIncidents,
+      problem: problem[0] ?? null,
       requesterName: names.get(t.requesterId) ?? null,
       assigneeName: t.assigneeId ? (names.get(t.assigneeId) ?? null) : null,
       teamName: team[0]?.name ?? null,
@@ -539,7 +655,10 @@ export async function updateTicket(actor: Actor, ticketId: string, patch: Update
   });
 
   if (after.assigneeId && after.assigneeId !== before.assigneeId) await notifyAssigned(after, actor.userId);
-  if (after.status === "resolved" && before.status !== "resolved") await notifyResolved(after);
+  if (after.status === "resolved" && before.status !== "resolved") {
+    await notifyResolved(after);
+    if (after.type === "problem") await resolveLinkedIncidents(actor, after);
+  }
   return after;
 }
 
@@ -651,4 +770,213 @@ export async function ticketStats(actor: Actor) {
       .where(base);
     return row;
   });
+}
+
+// ─── Approbations (catalogue, CAB) ─────────────────────────────────────────
+
+/**
+ * Décision d'un approbateur. Un refus annule le ticket ; quand TOUS ont approuvé,
+ * le ticket entre dans le circuit normal (« nouveau » ou « affecté ») et le chrono SLA démarre.
+ */
+export async function decideApproval(
+  actor: Actor,
+  ticketId: string,
+  decision: "approved" | "rejected",
+  comment = "",
+) {
+  if (!isUuid(ticketId)) throw new TicketError("not_found");
+  if (decision !== "approved" && decision !== "rejected") throw new TicketError("invalid");
+  const note = comment.trim().slice(0, 2000);
+  if (decision === "rejected" && note.length < 3) throw new TicketError("invalid", "motif requis");
+
+  const result = await withTenant(actor.tenantId, async (tx) => {
+    const [approval] = await tx
+      .select()
+      .from(ticketApprovals)
+      .where(and(eq(ticketApprovals.ticketId, ticketId), eq(ticketApprovals.approverId, actor.userId)));
+    if (!approval) throw new TicketError("not_found");
+    const [t] = await tx.select().from(tickets).where(eq(tickets.id, ticketId));
+    if (approval.status !== "pending" || t.status !== "awaiting_approval") throw new TicketError("invalid_transition");
+
+    await tx
+      .update(ticketApprovals)
+      .set({ status: decision, comment: note || null, decidedAt: new Date() })
+      .where(eq(ticketApprovals.id, approval.id));
+    await logEvent(tx, actor, t.id, decision, null, note || null);
+
+    let status: TicketStatus | null = null;
+    if (decision === "rejected") status = "cancelled";
+    else {
+      const rest = await tx
+        .select({ id: ticketApprovals.id })
+        .from(ticketApprovals)
+        .where(and(eq(ticketApprovals.ticketId, t.id), inArray(ticketApprovals.status, ["pending", "rejected"])));
+      if (rest.length === 0) status = t.assigneeId ? "assigned" : "new";
+    }
+    if (!status) return { ticket: t, final: null };
+
+    await logEvent(tx, actor, t.id, "status_changed", t.status, status);
+    const changes: Partial<typeof tickets.$inferInsert> = {
+      status,
+      ...slaChanges(t, { status, priority: t.priority }, await loadSlaConfig(tx, actor.tenantId)),
+    };
+    // Le délai de résolution part de l'approbation, pas de la demande.
+    if (status !== "cancelled") {
+      const due = dueDates(new Date(), t.priority, 0, await loadSlaConfig(tx, actor.tenantId));
+      Object.assign(changes, {
+        responseDueAt: due.responseDueAt,
+        resolutionDueAt: due.resolutionDueAt,
+        slaPausedMinutes: 0,
+        slaPausedAt: null,
+      });
+    }
+    const [updated] = await tx.update(tickets).set(changes).where(eq(tickets.id, t.id)).returning();
+    return { ticket: updated, final: status };
+  });
+
+  if (result.final === "cancelled") await notifyApprovalDecided(result.ticket, "rejected", actor.userId, note);
+  else if (result.final) await notifyApprovalDecided(result.ticket, "approved", actor.userId, note);
+  return result.ticket;
+}
+
+/** Tickets que l'acteur doit approuver. */
+export async function myPendingApprovals(actor: Actor) {
+  return withTenant(actor.tenantId, (tx) =>
+    tx
+      .select({ id: tickets.id, number: tickets.number, title: tickets.title, type: tickets.type, createdAt: tickets.createdAt })
+      .from(ticketApprovals)
+      .innerJoin(tickets, eq(tickets.id, ticketApprovals.ticketId))
+      .where(
+        and(
+          eq(ticketApprovals.approverId, actor.userId),
+          eq(ticketApprovals.status, "pending"),
+          eq(tickets.status, "awaiting_approval"),
+        ),
+      )
+      .orderBy(asc(tickets.createdAt)),
+  );
+}
+
+// ─── Problèmes ─────────────────────────────────────────────────────────────
+
+/** Rattache un incident à un problème (ou le détache avec `null`). */
+export async function linkToProblem(actor: Actor, incidentId: string, problemId: string | null) {
+  if (!isStaff(actor.role)) throw new TicketError("forbidden");
+  if (!isUuid(incidentId) || (problemId !== null && !isUuid(problemId))) throw new TicketError("not_found");
+  return withTenant(actor.tenantId, async (tx) => {
+    const [incident] = await tx.select().from(tickets).where(eq(tickets.id, incidentId));
+    if (!incident || incident.type !== "incident") throw new TicketError("invalid", "incident attendu");
+    let problemNumber: string | null = null;
+    if (problemId) {
+      const [problem] = await tx.select().from(tickets).where(eq(tickets.id, problemId));
+      if (!problem || problem.type !== "problem") throw new TicketError("invalid", "problème attendu");
+      if (problem.status === "closed" || problem.status === "cancelled") throw new TicketError("invalid_transition");
+      problemNumber = String(problem.number);
+    }
+    await tx.update(tickets).set({ problemId }).where(eq(tickets.id, incident.id));
+    await logEvent(tx, actor, incident.id, "problem_linked", null, problemNumber);
+  });
+}
+
+/** Problèmes encore ouverts, pour le rattachement d'un incident. */
+export async function openProblems(actor: Actor) {
+  if (!isStaff(actor.role)) return [];
+  return withTenant(actor.tenantId, (tx) =>
+    tx
+      .select({ id: tickets.id, number: tickets.number, title: tickets.title })
+      .from(tickets)
+      .where(and(eq(tickets.type, "problem"), inArray(tickets.status, [...OPEN_STATUSES])))
+      .orderBy(desc(tickets.number)),
+  );
+}
+
+/** Champs propres aux problèmes (cause, contournement) et aux changements (plans). */
+export async function updateItilDetails(
+  actor: Actor,
+  ticketId: string,
+  fields: { rootCause?: string; workaround?: string; implementationPlan?: string; rollbackPlan?: string },
+) {
+  if (!isStaff(actor.role)) throw new TicketError("forbidden");
+  if (!isUuid(ticketId)) throw new TicketError("not_found");
+  const clean = (v?: string) => (v === undefined ? undefined : v.trim().slice(0, 20_000) || null);
+  return withTenant(actor.tenantId, async (tx) => {
+    const [t] = await tx.select().from(tickets).where(eq(tickets.id, ticketId));
+    if (!t) throw new TicketError("not_found");
+    if (t.status === "closed" || t.status === "cancelled") throw new TicketError("invalid_transition");
+    const set =
+      t.type === "problem"
+        ? { rootCause: clean(fields.rootCause), workaround: clean(fields.workaround) }
+        : t.type === "change"
+          ? { implementationPlan: clean(fields.implementationPlan), rollbackPlan: clean(fields.rollbackPlan) }
+          : null;
+    if (!set) throw new TicketError("invalid");
+    const [updated] = await tx.update(tickets).set(set).where(eq(tickets.id, t.id)).returning();
+    return updated;
+  });
+}
+
+/**
+ * Problème résolu → ses incidents encore actifs sont résolus à leur tour,
+ * avec un commentaire public qui donne la solution au demandeur.
+ */
+async function resolveLinkedIncidents(actor: Actor, problem: typeof tickets.$inferSelect) {
+  const linked = await withTenant(actor.tenantId, (tx) =>
+    tx
+      .select()
+      .from(tickets)
+      .where(
+        and(
+          eq(tickets.problemId, problem.id),
+          inArray(tickets.status, ["new", "assigned", "in_progress", "pending"]),
+        ),
+      ),
+  );
+  const solution = problem.workaround || problem.rootCause || "";
+  for (const incident of linked) {
+    await addComment(actor, incident.id, {
+      body: `Résolu par le problème #${problem.number}.${solution ? `\n\n${solution}` : ""}`,
+    });
+    await withTenant(actor.tenantId, (tx) => logEvent(tx, actor, incident.id, "resolved_by_problem", null, String(problem.number)));
+    await updateTicket(actor, incident.id, { status: "resolved" });
+  }
+  return linked.length;
+}
+
+// ─── Calendrier des changements ────────────────────────────────────────────
+
+/** Changements planifiés sur une période, avec les chevauchements (conflits) signalés. */
+export async function changeCalendar(actor: Actor, from: Date, to: Date) {
+  if (!isStaff(actor.role)) throw new TicketError("forbidden");
+  const assignee = alias(user, "assignee");
+  const rows = await withTenant(actor.tenantId, (tx) =>
+    tx
+      .select({
+        id: tickets.id,
+        number: tickets.number,
+        title: tickets.title,
+        status: tickets.status,
+        changeType: tickets.changeType,
+        risk: tickets.risk,
+        plannedStart: tickets.plannedStart,
+        plannedEnd: tickets.plannedEnd,
+        assigneeName: assignee.name,
+      })
+      .from(tickets)
+      .leftJoin(assignee, eq(assignee.id, tickets.assigneeId))
+      .where(
+        and(
+          eq(tickets.type, "change"),
+          sql`${tickets.status} <> 'cancelled'`,
+          sql`${tickets.plannedEnd} >= ${from.toISOString()}::timestamptz`,
+          sql`${tickets.plannedStart} <= ${to.toISOString()}::timestamptz`,
+        ),
+      )
+      .orderBy(asc(tickets.plannedStart)),
+  );
+  return rows.map((r) => ({
+    ...r,
+    conflictsWith: rows
+      .filter((o) => o.id !== r.id && o.plannedStart! < r.plannedEnd! && r.plannedStart! < o.plannedEnd!)
+      .map((o) => o.number),
+  }));
 }

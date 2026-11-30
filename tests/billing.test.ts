@@ -111,8 +111,8 @@ const withNafa = () => {
 
 describe("offres", () => {
   it("Gratuit : sans SLA ni rapports, 2 agents maximum ; l'essai inclut tout", () => {
-    expect(features("free")).toEqual({ sla: false, reports: false });
-    expect(features("trial")).toEqual({ sla: true, reports: true });
+    expect(features("free")).toEqual({ sla: false, reports: false, catalog: false, itil: false });
+    expect(features("trial")).toEqual({ sla: true, reports: true, catalog: true, itil: true });
     expect(PLAN_CATALOG.free.hardAgentLimit).toBe(2);
     expect(PLAN_CATALOG.essentiel.monthlyPrice).toBe(25_000);
   });
