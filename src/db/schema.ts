@@ -13,6 +13,8 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
+
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => "bytea",
 });
@@ -371,6 +373,38 @@ export const slaPolicies = pgTable(
   (t) => [primaryKey({ columns: [t.tenantId, t.priority] })],
 );
 
+// ─── Base de connaissances (sprint 4) ──────────────────────────────────────
+
+export const KB_STATUSES = ["draft", "published"] as const;
+export type KbStatus = (typeof KB_STATUSES)[number];
+/** « public » : visible des demandeurs ; « internal » : agents uniquement (procédures techniques). */
+export const KB_AUDIENCES = ["public", "internal"] as const;
+export type KbAudience = (typeof KB_AUDIENCES)[number];
+
+export const kbArticles = pgTable(
+  "kb_articles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    categoryId: uuid("category_id").references(() => categories.id, { onDelete: "set null" }),
+    status: text("status", { enum: KB_STATUSES }).notNull().default("draft"),
+    audience: text("audience", { enum: KB_AUDIENCES }).notNull().default("public"),
+    authorId: text("author_id").references(() => user.id, { onDelete: "set null" }),
+    views: integer("views").notNull().default(0),
+    /** Index plein texte (français), titre pondéré plus fort que le contenu. */
+    search: tsvector("search").generatedAlwaysAs(
+      sql`setweight(to_tsvector('french', coalesce(title, '')), 'A') || setweight(to_tsvector('french', coalesce(body, '')), 'B')`,
+    ),
+    ...timestamps,
+  },
+  (t) => [
+    index("kb_articles_tenant_idx").on(t.tenantId, t.status),
+    index("kb_articles_search_idx").using("gin", t.search),
+  ],
+);
+
 /** Tables protégées par la Row-Level Security. Tout ajout ici doit aussi figurer dans une migration RLS. */
 export const TENANT_TABLES = [
   "teams",
@@ -383,4 +417,5 @@ export const TENANT_TABLES = [
   "ticket_attachments",
   "sla_settings",
   "sla_policies",
+  "kb_articles",
 ] as const;

@@ -1,7 +1,8 @@
 import "dotenv/config";
 import { eq } from "drizzle-orm";
 import { closeDb, getDb, withTenant } from "../src/db/client";
-import { categories, teams, tickets, tenants, user } from "../src/db/schema";
+import { categories, kbArticles, teams, tickets, tenants, user } from "../src/db/schema";
+import { createArticle } from "../src/server/kb";
 import { addComment, createTicket, updateTicket, type Actor } from "../src/server/tickets/service";
 import { addMember, createTenantWithAdmin } from "../src/server/tenants";
 
@@ -116,6 +117,93 @@ async function main() {
     await updateTicket(agent, t5.id, { assigneeId: agentId });
     await updateTicket(agent, t5.id, { status: "resolved" });
     console.log("Tickets de démo créés.");
+  }
+
+  const agentActor: Actor = { userId: agentId, tenantId, role: "agent" };
+  const employeeActor: Actor = { userId: employeeId, tenantId, role: "requester" };
+
+  // Base de connaissances
+  const kb = await withTenant(tenantId, (tx) => tx.select({ id: kbArticles.id }).from(kbArticles).limit(1));
+  if (kb.length === 0) {
+    const cat = await withTenant(tenantId, (tx) => tx.select().from(categories));
+    const c = (n: string) => cat.find((x) => x.name === n)?.id ?? null;
+    const articles = [
+      {
+        title: "L'imprimante ne répond plus : que faire ?",
+        body: "1. Vérifiez que l'imprimante est allumée et sans voyant orange.\n2. Éteignez-la 30 secondes puis rallumez-la.\n3. Vérifiez le bac papier et le toner.\n4. Sur votre poste : Paramètres > Imprimantes, supprimez la file d'attente bloquée.\n\nToujours en panne ? Ouvrez une demande en précisant le modèle et le message affiché.",
+        categoryId: c("Impression"),
+        audience: "public" as const,
+      },
+      {
+        title: "Configurer sa messagerie professionnelle sur Android",
+        body: "1. Ouvrez Gmail > Ajouter un compte > Exchange et Office 365.\n2. Saisissez votre adresse et votre mot de passe.\n3. Acceptez les autorisations de sécurité.\n\nSi le mot de passe est refusé plusieurs fois, ouvrez une demande « Comptes et accès ».",
+        categoryId: c("Messagerie"),
+        audience: "public" as const,
+      },
+      {
+        title: "Mot de passe oublié ou compte bloqué",
+        body: "Après 5 essais erronés, le compte est bloqué 15 minutes.\nPassé ce délai, réessayez. Sinon, ouvrez une demande « Comptes et accès » : un agent réinitialise votre mot de passe dans l'heure ouvrée.",
+        categoryId: c("Comptes et accès"),
+        audience: "public" as const,
+      },
+      {
+        title: "Procédure : redémarrage du routeur et bascule 4G",
+        body: "Réservé aux agents.\n1. Vérifier l'état du lien opérateur sur le portail.\n2. Redémarrer le routeur principal (salle serveur, baie 1).\n3. Si coupure > 15 min : activer la clé 4G de secours et prévenir la direction.",
+        categoryId: c("Réseau et Internet"),
+        audience: "internal" as const,
+      },
+    ];
+    for (const a of articles) await createArticle(agentActor, { ...a, status: "published" });
+    console.log("Articles de démo créés.");
+  }
+
+  // Historique sur 30 jours pour des rapports parlants
+  const count = await withTenant(tenantId, (tx) => tx.select({ id: tickets.id }).from(tickets));
+  if (count.length < 10) {
+    const titles = [
+      "Écran qui scintille",
+      "Accès au dossier partagé Comptabilité",
+      "Clavier défectueux",
+      "Wi-Fi lent en salle de réunion",
+      "Installation du logiciel de paie",
+      "Mot de passe expiré",
+      "Imprimante bourrage papier",
+      "Nouveau badge d'accès",
+      "Lenteurs sur Sage",
+      "Boîte mail pleine",
+    ];
+    const DAY = 24 * 3600_000;
+    const cats = await withTenant(tenantId, (tx) => tx.select({ id: categories.id }).from(categories));
+    for (let i = 0; i < 24; i++) {
+      const t = await createTicket(employeeActor, {
+        type: i % 3 === 0 ? "request" : "incident",
+        title: titles[i % titles.length],
+        urgency: ((i % 3) + 1) as 1 | 2 | 3,
+        categoryId: cats[i % cats.length]?.id ?? null,
+      });
+      const created = new Date(Date.now() - (29 - i) * DAY - (i % 5) * 3600_000);
+      const late = i % 6 === 0;
+      const resolveHours = late ? 40 : 2 + (i % 7);
+      await withTenant(tenantId, (tx) =>
+        tx
+          .update(tickets)
+          .set({
+            createdAt: created,
+            updatedAt: created,
+            assigneeId: agentId,
+            status: i > 21 ? "in_progress" : "closed",
+            firstResponseAt: new Date(created.getTime() + (late ? 5 : 0.5) * 3600_000),
+            responseDueAt: new Date(created.getTime() + 4 * 3600_000),
+            resolutionDueAt: new Date(created.getTime() + 24 * 3600_000),
+            resolvedAt: i > 21 ? null : new Date(created.getTime() + resolveHours * 3600_000),
+            closedAt: i > 21 ? null : new Date(created.getTime() + (resolveHours + 24) * 3600_000),
+            resolutionBreachedAt: late && i <= 21 ? new Date(created.getTime() + 24 * 3600_000) : null,
+            responseBreachedAt: late ? new Date(created.getTime() + 4 * 3600_000) : null,
+          })
+          .where(eq(tickets.id, t.id)),
+      );
+    }
+    console.log("Historique de démo créé.");
   }
 
   const [tenant] = await db.select().from(tenants).where(eq(tenants.id, tenantId));

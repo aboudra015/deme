@@ -1,4 +1,5 @@
 import { ActionForm } from "@/components/action-form";
+import { KbSuggestions } from "@/components/kb-suggestions";
 import { Field, inputClass } from "@/components/ui";
 import { LEVELS, TICKET_TYPES } from "@/db/schema";
 import { getMessages } from "@/i18n/server";
@@ -37,6 +38,7 @@ export default async function NewTicketPage() {
           <Field label={f.title}>
             <input name="title" required minLength={3} maxLength={200} placeholder={f.titleHint} className={inputClass} />
           </Field>
+          <KbSuggestions inputName="title" label={t.kb.suggestions} />
 
           <Field label={f.description}>
             <textarea name="description" rows={5} placeholder={f.descriptionHint} className={inputClass} />

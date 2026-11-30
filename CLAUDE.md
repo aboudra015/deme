@@ -51,5 +51,9 @@ pnpm lint && pnpm typecheck && pnpm build
 - Tickets : règles ITIL (priorité, transitions) dans `src/server/tickets/rules.ts`, chaque changement journalisé dans `ticket_events`.
 - SLA : échéances en colonnes du ticket, calcul ouvré pur dans `src/server/sla/calendar.ts`, mise à jour via `slaChanges()`
   dans chaque modification de ticket, surveillance par `pnpm sla:check` (voir `docs/decisions/0004`).
+- Base de connaissances : `src/server/kb.ts` ; recherche plein texte PostgreSQL (`french`) via la colonne générée `search`.
+  Les demandeurs ne voient que les articles publiés ET publics.
+- Rapports : `src/server/reports.ts` (agents et admins) ; graphiques SVG sans bibliothèque dans `src/components/charts.tsx`.
+  CSV : séparateur « ; », BOM UTF-8, cellules commençant par = + - @ neutralisées.
 - Une fonctionnalité par branche, commits courts et explicites, pull request relue avant fusion.
 - Décisions d'architecture notées dans `docs/decisions/`.

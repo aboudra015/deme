@@ -51,6 +51,7 @@ réellement, créer un serveur Postmark puis renseigner `MAIL_DRIVER=postmark`, 
 - [x] Sprint 1 — tickets ITIL : incidents et demandes, priorité impact × urgence, cycle de vie, affectation, commentaires et notes internes, pièces jointes, historique complet
 - [x] Sprint 2 — utilisateurs et invitations, notifications email, création de tickets par email avec rattachement des réponses
 - [x] Sprint 3 — délais de service (SLA) : heures ouvrées et jours fériés du Mali, pause en attente, alertes à 75 %, escalade au dépassement
-- [ ] Sprint 4 — base de connaissances et tableaux de bord
+- [x] Sprint 4 — base de connaissances (recherche plein texte, suggestions à la saisie d'un ticket), rapports et export CSV
+- [ ] Sprint 5 — essai et facturation : fin d'essai, offres, paiement mobile money via Nafa Billing
 
 Voir `CLAUDE.md` pour les règles du projet.
