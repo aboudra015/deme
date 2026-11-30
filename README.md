@@ -46,9 +46,16 @@ dans Nafa l'URL de webhook `https://<domaine>/api/webhooks/nafa`. Détails : `do
 
 ## Déployer sur Render
 
-1. Dans Render : **New → Blueprint**, choisir ce dépôt (`render.yaml` crée le service web et la base).
-2. Renseigner `BETTER_AUTH_URL` avec l'URL publique du service.
-3. Les migrations s'appliquent automatiquement à chaque démarrage.
+[![Déployer sur Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/aboudra015/deme)
+
+1. Dans Render : **New → Blueprint**, choisir ce dépôt (ou le bouton ci-dessus). `render.yaml` crée le site,
+   la tâche planifiée (toutes les 5 minutes) et la base PostgreSQL 16, dans la région de Francfort.
+2. Aux questions sur les variables `sync: false`, tout peut rester vide pour un essai : l'adresse publique est
+   celle de Render (`RENDER_EXTERNAL_URL`), les emails et WhatsApp sont écrits dans le journal.
+3. Les migrations s'appliquent à chaque démarrage. Avec `DEME_DEMO=true` (valeur par défaut du Blueprint), la
+   structure de démonstration est chargée : comptes `demo@` (admin), `agent@` (agent) et `employe@deme.africa`
+   (demandeuse), mot de passe **`DEMO_PASSWORD`**, généré par Render (service `deme` → Environment).
+4. Pour la production : `DEME_DEMO=false`, un domaine personnalisé dans `BETTER_AUTH_URL`, `MAIL_DRIVER=postmark`.
 
 ## Avancement
 

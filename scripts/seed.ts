@@ -19,7 +19,8 @@ import { addMember, createTenantWithAdmin } from "../src/server/tenants";
  *   - employe@deme.africa  demandeuse (Mariam Cissé)
  * Relançable sans risque : chaque étape est sautée si elle a déjà été faite.
  */
-const PASSWORD = "demo-deme-2026";
+// Mot de passe des comptes de démo : DEMO_PASSWORD (généré par Render pour un site accessible publiquement).
+const PASSWORD = process.env.DEMO_PASSWORD || "demo-deme-2026";
 
 async function findUser(email: string) {
   const [u] = await getDb().select().from(user).where(eq(user.email, email));
@@ -517,7 +518,9 @@ async function main() {
   }
 
   const [tenant] = await db.select().from(tenants).where(eq(tenants.id, tenantId));
-  console.log(`Démo prête : ${tenant.name} — demo@, agent@, employe@deme.africa / ${PASSWORD}`);
+  // Mot de passe affiché seulement s'il s'agit de celui, connu, du développement local.
+  const shown = process.env.DEMO_PASSWORD ? "mot de passe DEMO_PASSWORD" : PASSWORD;
+  console.log(`Démo prête : ${tenant.name} — demo@, agent@, employe@deme.africa / ${shown}`);
 }
 
 main()
