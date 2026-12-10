@@ -49,6 +49,7 @@ export function AuthForm({
         type="submit"
         disabled={pending}
         className="rounded-lg bg-teal-700 px-4 py-2.5 font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+        data-um-hover
       >
         {pending ? "…" : submitLabel}
       </button>
