@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { SiteHeader } from "@/components/site-header";
+import { UIMotion } from "@/components/ui-motion";
 import { SurveyForm } from "@/components/survey-form";
 import { format } from "@/i18n/messages";
 import { getMessages } from "@/i18n/server";
@@ -22,7 +23,7 @@ export default async function SurveyPage(props: PageProps<"/survey/[token]">) {
 
   return (
     <>
-      <SiteHeader />
+      <SiteHeader motion />
       <main className="mx-auto w-full max-w-lg flex-1 px-4 py-10">
         <h1 className="text-2xl font-bold">{s.title}</h1>
         {!survey ? (
@@ -33,7 +34,7 @@ export default async function SurveyPage(props: PageProps<"/survey/[token]">) {
             {survey.expired ? (
               <p className="mt-6 text-slate-600">{s.expired}</p>
             ) : (
-              <div className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+              <div className="mt-6 rounded-xl border border-slate-200 bg-white p-5" data-um-reveal>
                 {survey.rating ? (
                   <p className="mb-4 text-sm text-slate-600">
                     {format(s.yourRating, { rating: survey.rating })} {s.change}
@@ -45,6 +46,7 @@ export default async function SurveyPage(props: PageProps<"/survey/[token]">) {
           </>
         )}
       </main>
+      <UIMotion backToTopLabel={t.common.backToTop} />
     </>
   );
 }

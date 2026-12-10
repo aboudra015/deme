@@ -14,6 +14,8 @@ const fr = {
     logout: "Se déconnecter",
     startTrial: "Essayer gratuitement 14 jours",
     language: "Langue",
+    localeNames: { fr: "Français", en: "English" },
+    backToTop: "Revenir en haut de la page",
   },
   home: {
     headline: "Votre support informatique, enfin simple.",
@@ -788,6 +790,8 @@ const en: Messages = {
     logout: "Log out",
     startTrial: "Start your free 14-day trial",
     language: "Language",
+    localeNames: { fr: "Français", en: "English" },
+    backToTop: "Back to top",
   },
   home: {
     headline: "Your IT support, finally simple.",

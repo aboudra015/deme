@@ -3,3 +3,11 @@
 @theme {
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
+
+/* Micro-interactions des pages publiques (src/lib/ui-motion) : couleurs Demè. */
+:root {
+  --um-accent: #0f766e;
+  --um-cursor: #0f766e;
+  --um-spotlight: rgb(15 118 110 / 0.08);
+  --um-spotlight-size: 320px;
+}

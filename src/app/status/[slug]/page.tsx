@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { StatusView } from "@/components/status-view";
+import { UIMotion } from "@/components/ui-motion";
 import { messages } from "@/i18n/messages";
 import { publicStatus } from "@/server/status-page";
 
@@ -17,10 +18,15 @@ export default async function PublicStatusPage(props: PageProps<"/status/[slug]"
   const t = messages[data.tenant.locale];
   return (
     <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-10" lang={data.tenant.locale}>
-      <p className="text-sm font-semibold uppercase tracking-wide text-slate-500">{data.tenant.name}</p>
-      <h1 className="mt-1 text-2xl font-bold">{t.status.title}</h1>
+      <p className="text-sm font-semibold uppercase tracking-wide text-slate-500" data-um-reveal>
+        {data.tenant.name}
+      </p>
+      <h1 className="mt-1 text-2xl font-bold" data-um-reveal data-um-delay="80">
+        {t.status.title}
+      </h1>
       <StatusView data={data} t={t} locale={data.tenant.locale} timeZone={data.tenant.timezone} />
       <p className="mt-10 text-center text-xs text-slate-400">{t.status.poweredBy}</p>
+      <UIMotion backToTopLabel={t.common.backToTop} />
     </main>
   );
 }

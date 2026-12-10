@@ -3,16 +3,19 @@ import Link from "next/link";
 import { loginAction } from "@/app/actions";
 import { AuthForm } from "@/components/auth-form";
 import { SiteHeader } from "@/components/site-header";
+import { UIMotion } from "@/components/ui-motion";
 import { getMessages } from "@/i18n/server";
 
 export default async function LoginPage() {
   const { t } = await getMessages();
   return (
     <>
-      <SiteHeader />
+      <SiteHeader motion />
       <main className="mx-auto w-full max-w-md flex-1 px-4 py-12">
-        <h1 className="text-2xl font-bold">{t.auth.loginTitle}</h1>
-        <div className="mt-8 rounded-xl border border-slate-200 bg-white p-6">
+        <h1 className="text-2xl font-bold" data-um-reveal>
+          {t.auth.loginTitle}
+        </h1>
+        <div className="mt-8 rounded-xl border border-slate-200 bg-white p-6" data-um-reveal data-um-delay="100">
           <AuthForm
             action={loginAction}
             submitLabel={t.auth.submitLogin}
@@ -33,6 +36,7 @@ export default async function LoginPage() {
           </p>
         )}
       </main>
+      <UIMotion backToTopLabel={t.common.backToTop} />
     </>
   );
 }
